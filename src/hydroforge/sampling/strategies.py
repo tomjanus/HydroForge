@@ -25,9 +25,12 @@ import uuid
 import hashlib
 import json
 import numpy as np
-from SALib.sample import sobol as salib_sobol
 from SALib.sample import latin as salib_latin
+from scipy.stats import qmc as scipy_qmc
 from ..uncertainty.parameters import Parameter
+
+# Sentinel used to detect explicit ``calc_second_order`` compatibility input.
+_CALC_SECOND_ORDER_UNSET = object()
 
 
 class SamplingStrategy(Enum):
@@ -292,21 +295,25 @@ class LatinHypercubeSampler(Sampler):
 
 
 class SobolSampler(Sampler):
-    """Sobol sequence sampler for quasi-random low-discrepancy sampling.
+    """Scrambled Sobol quasi-Monte Carlo sampler.
 
-    Sobol sequences provide better coverage of the parameter space than
-    random sampling, especially for sensitivity analysis.
+    The sampler generates exactly ``n`` points from a scrambled Sobol
+    sequence. It is a generic quasi-Monte Carlo design generator; it does not
+    construct a Saltelli sensitivity design and does not compute sensitivity
+    indices.
 
     Attributes:
-        calc_second_order: If True, generate samples for second-order indices
-        skip_values: Number of initial sequence values to skip (improves quality)
+        calc_second_order: Deprecated compatibility option. ``True`` is
+            rejected; ``False`` is retained for compatibility.
+        skip_values: Explicit offset into the Sobol sequence. Retained for
+            compatibility and applied with a warning.
     """
 
     def __init__(
         self,
         parameters: Sequence[Parameter],
         id_generator: IDGenerator | type[IDGenerator] | None = None,
-        calc_second_order: bool = False,
+        calc_second_order: Any = _CALC_SECOND_ORDER_UNSET,
         skip_values: int = 0,
         *,
         seed: int | None = None,
@@ -314,11 +321,36 @@ class SobolSampler(Sampler):
         super().__init__(parameters, id_generator, seed=seed)
         if not parameters:
             raise ValueError("SobolSampler requires at least one parameter")
-        self.calc_second_order = calc_second_order
+
+        self._calc_second_order_explicit = (
+            calc_second_order is not _CALC_SECOND_ORDER_UNSET
+        )
+        if calc_second_order is _CALC_SECOND_ORDER_UNSET:
+            calc_second_order = False
+        if calc_second_order is True:
+            raise ValueError(
+                "calc_second_order=True is not supported by the generic "
+                "SobolSampler; Saltelli sensitivity designs are out of scope"
+            )
+        self.calc_second_order = bool(calc_second_order)
         self.skip_values = skip_values
 
+        if self._calc_second_order_explicit:
+            warnings.warn(
+                "calc_second_order is deprecated and ignored by the generic "
+                "SobolSampler",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        if self.skip_values:
+            warnings.warn(
+                "skip_values is a deprecated explicit Sobol sequence offset",
+                UserWarning,
+                stacklevel=2,
+            )
+
     def generate(self, n: int) -> Generator[Scenario, None, None]:
-        """Generate n scenarios using Sobol sequences."""
+        """Generate exactly ``n`` scenarios from a scrambled Sobol sequence."""
         if n <= 0:
             raise ValueError(f"Number of samples must be positive, got {n}")
 
@@ -326,29 +358,46 @@ class SobolSampler(Sampler):
         if n_params == 0:
             raise ValueError("No parameters provided for sampling")
 
-        # Generate Sobol samples in [0, 1]^d space
-        problem = {
-            "num_vars": n_params,
-            "names": [p.name for p in self.parameters],
-            "bounds": [[0, 1]] * n_params,
-        }
+        if self._calc_second_order_explicit:
+            warnings.warn(
+                "calc_second_order is deprecated and ignored by the generic "
+                "SobolSampler",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        if self.skip_values:
+            warnings.warn(
+                "skip_values is a deprecated explicit Sobol sequence offset",
+                UserWarning,
+                stacklevel=2,
+            )
+        if (n & (n - 1)) != 0:
+            warnings.warn(
+                "The balance properties of Sobol' points require n to be a "
+                "power of 2; returning the requested count without rounding",
+                UserWarning,
+                stacklevel=2,
+            )
 
         rng = self._get_rng()
-        # SALib's sobol.sample returns shape (n, n_params)
-        unit_samples = salib_sobol.sample(
-            problem,
-            n,
-            calc_second_order=self.calc_second_order,
-            skip_values=self.skip_values,
+        sobol = scipy_qmc.Sobol(
+            d=n_params,
+            scramble=True,
             seed=rng,
         )
+        if self.skip_values:
+            sobol.fast_forward(int(self.skip_values))
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            unit_samples = sobol.random(n)
 
         # Convert unit samples to parameter values
         for i in range(n):
             self._reset_parameters()
             scenario_values: dict[str, Any] = {}
             for j, param in enumerate(self.parameters):
-                u = unit_samples[i, j]
+                u = float(unit_samples[i, j])
                 scenario_values[param.name] = param.sample_with_rng(rng, u=u)
 
             scenario_id = self._create_scenario_id(scenario_values)
