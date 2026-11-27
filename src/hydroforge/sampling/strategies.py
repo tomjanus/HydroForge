@@ -1101,7 +1101,14 @@ class StratifiedSampler(Sampler):
 
 
 class GibbsSampler(Sampler):
-    """Legacy independent marginal resampler with a misleading class name.
+    """Deprecated legacy independent marginal resampler with a misleading name.
+
+    .. deprecated::
+        ``GibbsSampler`` is deprecated because its name is misleading: it
+        performs independent marginal resampling, not Gibbs sampling or MCMC.
+        Use ``MonteCarloSampler`` for the supported independent sampling
+        workflow. The class remains available for compatibility and is not
+        removed in Stage 4.
 
     Each parameter is sampled independently from its marginal distribution.
     This implementation does not use conditional distributions and does not
@@ -1124,6 +1131,15 @@ class GibbsSampler(Sampler):
         *,
         seed: int | None = None,
     ):
+        warnings.warn(
+            "GibbsSampler is deprecated: its name is misleading because it "
+            "performs independent marginal resampling, not Gibbs sampling or "
+            "MCMC. Use MonteCarloSampler for the supported independent "
+            "sampling workflow. GibbsSampler remains available for "
+            "compatibility and is not removed in Stage 4.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         super().__init__(parameters, id_generator, seed=seed)
         if n_burn_in < 0:
             raise ValueError(f"n_burn_in must be non-negative, got {n_burn_in}")

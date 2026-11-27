@@ -769,8 +769,8 @@ for scenario in sampler.generate(100):
 
 Use `MonteCarloSampler` for independent marginal draws. Do not use
 `GibbsSampler` when conditional sampling, dependent joint distributions, or
-MCMC guarantees are required. The legacy class and its parameters remain for
-compatibility pending a separate API decision.
+MCMC guarantees are required. `GibbsSampler` remains available for
+compatibility and is not removed in Stage 4.
 
 ---
 
