@@ -491,7 +491,7 @@ def test_canonical_parameters_example_loads_and_constructs():
     assert UncertaintySpecification.from_dict(payload).to_dict() == payload
     with path.open(encoding="utf-8") as handle:
         source = json.load(handle)
-    assert payload["schema_version"] == source["schema_version"]
+    assert payload["schema_version"] == "3.0"
     for name, definition in source["parameters"].items():
         for key, value in definition.items():
             assert payload["parameters"][name][key] == value
