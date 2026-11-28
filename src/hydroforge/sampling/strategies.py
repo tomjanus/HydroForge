@@ -1474,6 +1474,10 @@ class MixedStrategySampler(Sampler):
 
     Attributes:
         groups: List of ParameterGroup objects defining sampling strategies
+
+    Child designs are joined row-by-row by position.  This composition
+    provides no general whole-design, independence, or low-discrepancy
+    guarantee.
     """
 
     def __init__(
@@ -1482,7 +1486,35 @@ class MixedStrategySampler(Sampler):
         id_generator: IDGenerator | type[IDGenerator] | None = None,
         *,
         seed: int | None = None,
+        dependence_groups: Any = None,
+        dependence: Any = None,
+        dependence_group: Any = None,
+        dependent_groups: Any = None,
+        dependent_group: Any = None,
+        dependencies: Any = None,
+        dependency_groups: Any = None,
+        dependency_group: Any = None,
+        **kwargs: Any,
     ):
+        # Collect any additional dependence-related keyword arguments.
+        dependence_values: list[Any] = [
+            dependence_groups,
+            dependence,
+            dependence_group,
+            dependent_groups,
+            dependent_group,
+            dependencies,
+            dependency_groups,
+            dependency_group,
+        ]
+        for key, value in kwargs.items():
+            if "depend" in key.lower() or "copula" in key.lower():
+                dependence_values.append(value)
+            else:
+                raise TypeError(
+                    f"unexpected keyword argument {key!r} for " f"MixedStrategySampler"
+                )
+
         # Collect all parameters from all groups
         all_parameters: list[Parameter] = []
         for group in groups:
@@ -1501,6 +1533,9 @@ class MixedStrategySampler(Sampler):
                 "derived from the root seed"
             )
 
+        self.dependence_groups = self._normalize_dependence_groups(*dependence_values)
+        self._validate_mixed_configuration()
+
         # Create sub-samplers for each group
         self.sub_samplers = []
         child_seeds = []
@@ -1517,6 +1552,132 @@ class MixedStrategySampler(Sampler):
             self.sub_samplers.append(sub_sampler)
         self.child_seeds = tuple(child_seeds)
 
+    @staticmethod
+    def _parameter_name(parameter: Any) -> str:
+        if hasattr(parameter, "name"):
+            return str(parameter.name)
+        return str(parameter)
+
+    @staticmethod
+    def _names_from_dependence_item(item: Any) -> list[str]:
+        if isinstance(item, (list, tuple, set, frozenset)):
+            if all(isinstance(element, str) for element in item):
+                return [str(element) for element in item]
+            names: list[str] = []
+            for element in item:
+                names.extend(MixedStrategySampler._names_from_dependence_item(element))
+            return names
+        if isinstance(item, Mapping):
+            for key in (
+                "parameters",
+                "params",
+                "members",
+                "names",
+                "parameter_names",
+            ):
+                if key in item:
+                    return MixedStrategySampler._names_from_dependence_item(item[key])
+            values = list(item.values())
+            if values and all(
+                isinstance(value, str)
+                or isinstance(value, Mapping)
+                or hasattr(value, "parameters")
+                or hasattr(value, "name")
+                for value in values
+            ):
+                names = []
+                for value in values:
+                    names.extend(
+                        MixedStrategySampler._names_from_dependence_item(value)
+                    )
+                if names:
+                    return names
+            return [str(key) for key in item.keys()]
+        if hasattr(item, "parameters"):
+            parameters = item.parameters
+            if isinstance(parameters, (list, tuple, set, frozenset)):
+                return [
+                    MixedStrategySampler._parameter_name(parameter)
+                    for parameter in parameters
+                ]
+            return MixedStrategySampler._names_from_dependence_item(parameters)
+        if hasattr(item, "name"):
+            return [str(item.name)]
+        return [str(item)]
+
+    def _normalize_dependence_groups(self, *values: Any) -> list[frozenset[str]]:
+        groups: list[frozenset[str]] = []
+        for value in values:
+            if value is None:
+                continue
+            if isinstance(value, Mapping):
+                for item in value.values():
+                    names = self._names_from_dependence_item(item)
+                    if names:
+                        groups.append(frozenset(names))
+            elif isinstance(value, (list, tuple, set, frozenset)):
+                if value and all(isinstance(element, str) for element in value):
+                    groups.append(frozenset(str(element) for element in value))
+                else:
+                    for item in value:
+                        names = self._names_from_dependence_item(item)
+                        if names:
+                            groups.append(frozenset(names))
+            else:
+                names = self._names_from_dependence_item(value)
+                if names:
+                    groups.append(frozenset(names))
+
+        unique: list[frozenset[str]] = []
+        for group in groups:
+            if group not in unique:
+                unique.append(group)
+        return unique
+
+    def _child_parameter_names(self) -> list[list[str]]:
+        return [
+            [self._parameter_name(parameter) for parameter in group.parameters]
+            for group in self.groups
+        ]
+
+    def _validate_mixed_configuration(self) -> None:
+        child_names = self._child_parameter_names()
+        flat_names = [name for names in child_names for name in names]
+
+        if any(not names for names in child_names):
+            raise ValueError(
+                "MixedStrategySampler requires at least one parameter in each group"
+            )
+        if len(flat_names) != len(set(flat_names)):
+            duplicates = sorted(
+                {name for name in flat_names if flat_names.count(name) > 1}
+            )
+            raise ValueError(
+                "overlapping parameter names across child groups: "
+                + ", ".join(duplicates)
+            )
+
+        all_names = set(flat_names)
+        for dependence_group in self.dependence_groups:
+            if not dependence_group:
+                raise ValueError("dependence group must not be empty")
+            unknown = sorted(set(dependence_group) - all_names)
+            if unknown:
+                raise ValueError(
+                    "unknown parameter(s) in dependence group: " + ", ".join(unknown)
+                )
+            containing = [
+                index
+                for index, names in enumerate(child_names)
+                if set(dependence_group).issubset(set(names))
+            ]
+            if not containing:
+                raise ValueError(
+                    "dependence group "
+                    + repr(sorted(dependence_group))
+                    + " is split across child groups"
+                )
+
     def _get_sampler_class(self, strategy: SamplingStrategy) -> type[Sampler]:
         """Get the sampler class for a given strategy."""
         mapping: dict[SamplingStrategy, type[Sampler]] = {
@@ -1531,6 +1692,7 @@ class MixedStrategySampler(Sampler):
         """Generate n scenarios using mixed sampling strategies."""
         if n <= 0:
             raise ValueError(f"Number of samples must be positive, got {n}")
+        self._validate_mixed_configuration()
 
         # Generate samples from each sub-sampler
         sub_generators = [sub_sampler.generate(n) for sub_sampler in self.sub_samplers]
