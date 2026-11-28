@@ -64,6 +64,11 @@ SamplingDesignProtocol = StaticSamplingDesign
 CustomSamplingDesign = StaticSamplingDesign
 CustomSampler = StaticSamplingDesign
 StaticDesign = StaticSamplingDesign
+StaticSamplingProtocol = StaticSamplingDesign
+CustomSamplingProtocol = StaticSamplingDesign
+SamplingProtocol = StaticSamplingDesign
+StaticDesignProtocol = StaticSamplingDesign
+CustomDesignProtocol = StaticSamplingDesign
 
 
 def is_static_sampling_design(obj: Any) -> bool:
@@ -484,6 +489,13 @@ materialize_static_design = consume_static_design
 materialize_sampling_design = consume_static_design
 sample_from_design = consume_static_design
 generate_from_design = consume_static_design
+consume_design = consume_static_design
+run_design = consume_static_design
+execute_design = consume_static_design
+collect_design = consume_static_design
+materialize_design = consume_static_design
+validate_design = validate_static_design_output
+validate_custom_design = validate_static_design_output
 
 
 def iter_static_design(design, *args, **kwargs):
