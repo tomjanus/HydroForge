@@ -963,12 +963,20 @@ def _generate_sobol_design(
 
     independent_params = [name for name in params if name not in all_group_params]
 
+    # Only stochastic, non-fixed independent parameters consume Sobol dimensions.
+    # Fixed-by-branch and non-stochastic parameters are assigned directly below.
+    independent_dim_params = [
+        pname
+        for pname in sorted(independent_params)
+        if pname not in fixed and _is_stochastic(params[pname])
+    ]
+
     # Ordered dimension list: group params (sorted groups) then independent params.
     dim_names: list[tuple[str, str | None, str]] = []
     for group_name in sorted(group_defs):
         for pname in group_param_sets[group_name]:
             dim_names.append(("group", str(group_name), pname))
-    for pname in sorted(independent_params):
+    for pname in independent_dim_params:
         dim_names.append(("indep", None, pname))
 
     d = len(dim_names)
@@ -999,11 +1007,30 @@ def _generate_sobol_design(
         w = np.clip(w, 0.0, None)
         group_factors[str(group_name)] = V * np.sqrt(w)
 
+    # Precompute dimension indices outside the per-point loop.
+    group_param_indices: dict[str, list[int]] = {}
+    for group_name in group_defs:
+        group_param_indices[str(group_name)] = [
+            dim_names.index(("group", str(group_name), pname))
+            for pname in group_param_sets[group_name]
+        ]
+    independent_param_index: dict[str, int] = {
+        pname: dim_names.index(("indep", None, pname))
+        for pname in independent_dim_params
+    }
+
     tiny = float(np.finfo(float).tiny)
     one_minus_eps = 1.0 - float(np.finfo(float).eps)
 
     def _clip_unit(u: float) -> float:
         return float(min(max(u, tiny), one_minus_eps))
+
+    def _normalize_sampled(sampled: Any) -> Any:
+        if isinstance(sampled, np.generic):
+            return sampled.item()
+        if isinstance(sampled, np.ndarray) and sampled.ndim == 0:
+            return sampled.item()
+        return sampled
 
     result: list[dict[str, Any]] = []
     for i in range(m):
@@ -1011,10 +1038,7 @@ def _generate_sobol_design(
         # Group transforms.
         for group_name in sorted(group_defs):
             param_names = list(group_param_sets[group_name])
-            idxs = [
-                dim_names.index(("group", str(group_name), pname))
-                for pname in param_names
-            ]
+            idxs = group_param_indices[str(group_name)]
             if idxs:
                 u_group = unit[i, idxs].astype(float)
             else:
@@ -1031,27 +1055,27 @@ def _generate_sobol_design(
                 param = params[pname]
                 u = _clip_unit(float(u_new[k]) if np.ndim(u_new) else float(u_new))
                 sampled = param.sample_from_unit(u)
-                if isinstance(sampled, np.generic):
-                    sampled = sampled.item()
-                elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
-                    sampled = sampled.item()
-                values[pname] = sampled
+                values[pname] = _normalize_sampled(sampled)
         # Independent params.
         for pname in sorted(independent_params):
             if pname in values:
                 continue
-            idx = dim_names.index(("indep", None, pname))
+            param = params[pname]
+            if not _is_stochastic(param):
+                # Non-stochastic: assign fixed/nominal value directly.
+                sampled = param.sample_from_unit(0.5)
+                values[pname] = _normalize_sampled(sampled)
+                continue
+            if pname not in independent_dim_params:
+                # Stochastic but fixed-by-branch: value already in fixed.
+                continue
+            idx = independent_param_index[pname]
             if d > 0:
                 u = _clip_unit(float(unit[i, idx]))
             else:
                 u = 0.5
-            param = params[pname]
             sampled = param.sample_from_unit(u)
-            if isinstance(sampled, np.generic):
-                sampled = sampled.item()
-            elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
-                sampled = sampled.item()
-            values[pname] = sampled
+            values[pname] = _normalize_sampled(sampled)
 
         for pname in params:
             if pname not in values:
