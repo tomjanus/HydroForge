@@ -11,9 +11,11 @@ measurements. The examples in `examples/` demonstrate the complete workflow:
 
 ## 1. Define uncertainty and sensors
 
-Specifications are backend-independent. A version 2 document keeps uncertain
-parameters and sensor definitions, but leaves component identifiers, result
-quantities, and measurement locations to a typed backend mapper.
+Specifications are backend-independent. A version 3.0 document keeps uncertain
+parameters, sensor definitions, and optional dependence and scenario sections,
+but leaves component identifiers, result quantities, and measurement locations
+to a typed backend mapper. Versions 1.0 and 2.0 remain loadable; canonical
+saves use version 3.0.
 
 ```python
 specification = UncertaintySpecification.from_dict(
@@ -63,7 +65,7 @@ automatic unit conversion.
 ## 2. Sample reproducible scenarios
 
 Keep sampler choice, sample count, and seed separate from the specification.
-Seeded LHS and Sobol samplers produce scenarios with reproducibility metadata:
+Direct sampler constructors are available for independent designs:
 
 ```python
 diameter = specification.create_parameter("pipe_diameter")
@@ -71,14 +73,30 @@ sampler = SobolSampler([diameter], seed=42)
 scenarios = list(sampler.generate(8))
 ```
 
+For version 3.0 specifications, use `SamplingPlan` so dependence groups,
+scenario branches, allocation mode, weights, and provenance are handled in one
+place:
+
+```python
+from hydroforge.sampling import SamplingPlan, SamplingStrategy
+
+plan = SamplingPlan(strategy=SamplingStrategy.MONTE_CARLO, seed=42)
+scenarios = list(plan.generate(specification, n=128))
+```
+
 Supported parameter domains include continuous, discrete, categorical, and
 binary parameters. Distribution-domain inference takes precedence when the
 domain is informative; nominal-value inference is the fallback. An explicitly
 conflicting type is rejected.
 
-Sampling currently treats parameter marginals as independent. No correlation
-matrix, copula, or dependent multivariate sampling is implemented in Stage 3;
-see [Stage 4 out of scope](stage4-correlation-out-of-scope.md).
+Independent Stage 3 behavior remains the default when a specification has no
+`dependence` or `scenarios` section. Stage 4 adds Gaussian-copula dependence
+groups and finite conditional scenario branches to version 3.0
+specifications. See
+[sampling-strategies.md](sampling-strategies.md) for latent-correlation
+semantics, supported and unsupported combinations, allocation weights, and
+objective-specific budget guidance. Stage 3 independent behavior is described in
+[stage4-correlation-out-of-scope.md](stage4-correlation-out-of-scope.md).
 
 ## 3. Map each scenario to a fresh model
 
@@ -168,7 +186,10 @@ mapper fails with an actionable compatibility error.
 
 - Values are assumed to use the target model's units; no unit conversion is
   performed.
-- Parameter correlations and dependent marginals are deferred to Stage 4.
+- Parameter correlations and dependent marginals are supported in Stage 4 through
+  version 3.0 dependence groups and `SamplingPlan`; independent Stage 3
+  behavior remains the default without those sections. See
+  [sampling-strategies.md](sampling-strategies.md).
 - Mesh-index measurements are tied to the selected backend's discretization.
 - PTSNET interior measurements currently support only `head` and `flowrate`.
 - Optional dynamic solver integration depends on upstream solver versions and
