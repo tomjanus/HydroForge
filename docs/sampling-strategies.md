@@ -73,7 +73,9 @@ no correlation-adjusted LHS algorithm has been selected.
 exactly the requested number of points from a scrambled Sobol sequence using
 `scipy.stats.qmc.Sobol`. The sampler is a generic quasi-Monte Carlo design
 generator. It does not construct a Saltelli sensitivity design and does not
-compute sensitivity indices.
+compute sensitivity indices. Any sensitivity-specific design or estimator,
+including Saltelli row expansion and index computation, is separate from
+`SobolSampler` and is not produced by it.
 
 Behavior to note:
 

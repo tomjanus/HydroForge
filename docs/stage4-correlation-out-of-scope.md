@@ -1,4 +1,4 @@
-# Stage 4 scope: correlated uncertainty and scenario branches
+# Stage 4 dependence and scenario support
 
 Stage 3 samples each uncertain parameter from its own marginal distribution.
 When a specification has no dependence section and no scenario section, the

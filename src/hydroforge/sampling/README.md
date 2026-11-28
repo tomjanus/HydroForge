@@ -110,9 +110,6 @@ Seeding does not change the `Scenario.id` contract. Use
 - Nested, mixed, and stratified samplers also record their derived child seeds
   in scenario metadata, making the root-to-child stream assignment auditable.
 
-These limitations are also tracked in
-[`spec/0002-code-review-remediation.md`](../../../spec/0002-code-review-remediation.md).
-
 ---
 
 # Sampling Methods
@@ -266,17 +263,19 @@ x_j^{(i)}
 F_j^{-1}(u_j^{(i)}).
 ```
 
-Sobol sequences were introduced by Sobol for multidimensional numerical integration and are now widely used in uncertainty and global sensitivity analysis.
+Sobol sequences were introduced by Sobol for multidimensional numerical integration and are now widely used in uncertainty quantification and as input designs for sensitivity analysis.
 
 ### Use cases
 
-* Global sensitivity analysis
-* Variance-based sensitivity analysis
-* Expensive simulation models
 * Space-filling experimental designs
-* Reproducible sampling
+* Expensive simulation models
+* Reproducible QMC designs for later external analysis
+* Designs consumed by external sensitivity-analysis workflows; HydroForge
+  does not compute sensitivity indices
 
-HydroForge exposes options related to sensitivity analysis, including `calc_second_order` and `skip_values`.
+HydroForge exposes `skip_values` for sequence offset. `calc_second_order=True`
+is rejected because Saltelli sensitivity designs are out of scope; sensitivity
+indices are not computed by HydroForge.
 
 ### Example
 
@@ -305,7 +304,7 @@ assumptions are appropriate.
 * Low-discrepancy coverage of the parameter space
 * Deterministic and reproducible
 * Effective for space-filling designs
-* Well suited to global sensitivity analysis
+* Useful as a generic QMC design; sensitivity attribution is performed externally
 * Can be extended incrementally using appropriate sequence construction
 
 ### Practical considerations
@@ -992,7 +991,7 @@ There is no universally optimal sampling strategy. Selection should be based on 
 | General uncertainty propagation              | Monte Carlo                |
 | Expensive model, limited simulations         | LHS                        |
 | Space-filling design                         | Sobol or LHS               |
-| Global sensitivity analysis                  | Sobol                      |
+| Input design for external sensitivity analysis | Sobol (generic QMC only; use a Saltelli design externally) |
 | Alternative QMC design                       | Halton                     |
 | Hierarchical parameter dependence            | Conditional sampling       |
 | Multiple uncertainty scales                  | Nested MC                  |
@@ -1021,8 +1020,8 @@ Start
 ├─ Important physical/operational regimes known?
 │      └─ Yes → Stratified
 │
-├─ Global sensitivity analysis?
-│      └─ Yes → Sobol
+├─ Need a Saltelli/sensitivity-specific design?
+│      └─ Yes → Use an external sensitivity library; HydroForge provides generic Sobol QMC only
 │
 ├─ Limited simulation budget?
 │      └─ Yes → LHS or Sobol
