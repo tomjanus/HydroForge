@@ -456,6 +456,23 @@ class SamplingPlan:
         if resolved_mode is None:
             resolved_mode = "iid"
 
+        # Resolve complete-mixture flag.
+        cm_candidates = [
+            complete_mixture,
+            getattr(self, "complete_mixture", None),
+            options.get("complete_mixture"),
+        ]
+        for key in kwargs:
+            if "complete" in key.lower() or "mixture" in key.lower():
+                cm_candidates.append(kwargs.get(key))
+        resolved_complete = None
+        for cand in cm_candidates:
+            if cand is not None:
+                resolved_complete = bool(cand)
+                break
+        if resolved_complete is None:
+            resolved_complete = True
+
         # Effective seed.
         seed_sequence = np.random.SeedSequence(requested_seed)
         effective_seed = int(cast(int, seed_sequence.entropy))
@@ -516,13 +533,14 @@ class SamplingPlan:
                 resolved_counts[bname] = cnt_i
 
             # Complete mixture: positive-prob branches require >0.
-            for bname, branch in branch_map.items():
-                p = float(_branch_get(branch, "probability"))
-                if p > 0.0 and resolved_counts.get(bname, 0) <= 0:
-                    raise ValueError(
-                        f"branch {bname!r} has positive probability but zero "
-                        "allocation"
-                    )
+            if resolved_complete:
+                for bname, branch in branch_map.items():
+                    p = float(_branch_get(branch, "probability"))
+                    if p > 0.0 and resolved_counts.get(bname, 0) <= 0:
+                        raise ValueError(
+                            f"branch {bname!r} has positive probability but zero "
+                            "allocation"
+                        )
 
             n_total = int(sum(resolved_counts.values()))
             if n_total <= 0:
