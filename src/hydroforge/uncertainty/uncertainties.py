@@ -45,7 +45,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 from numpy.typing import NDArray
 from .common import T, S, is_array_like, CatValue, CatScalar, CDFNotAvailable
-from .distributions import Distribution
+from .distributions import Distribution, DiracDeltaDistribution
 
 # TODO: Write a custom check for whether a variable is array-like (or sequence)
 
@@ -117,6 +117,15 @@ class Uncertainty(ABC, Generic[T]):
             f"Stratified and advanced sampling methods requiring CDF evaluation are not available."
         )
 
+    def is_stochastic(self) -> bool:
+        for attr in ("distribution", "replacement_distribution", "flip_distribution"):
+            dist = getattr(self, attr, None)
+            if isinstance(dist, Distribution) and isinstance(
+                dist, DiracDeltaDistribution
+            ):
+                return False
+        return True
+
 
 # ================================================================
 #  Dummy uncertainty class following Uncertainty interface
@@ -131,6 +140,9 @@ class NoUncertainty(Uncertainty[T]):
     def apply(self, value: T, u: float | Sequence[float] | None = None) -> Any:
         arr = np.atleast_1d(cast(Any, value))
         return arr.item() if arr.size == 1 else arr
+
+    def is_stochastic(self) -> bool:
+        return False
 
     def transform_cdf(self, x, nominal_value):
         """CDF of deterministic value: step function at nominal_value.
@@ -370,6 +382,9 @@ class BiasUncertainty(Uncertainty[S]):
             "a probabilistic CDF suitable for stratified sampling. "
             "Consider using a distribution-based uncertainty model instead."
         )
+
+    def is_stochastic(self) -> bool:
+        return False
 
 
 # ================================================================

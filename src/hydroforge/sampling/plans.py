@@ -10,6 +10,7 @@ specification.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Generator, Mapping, cast
 
 import numpy as np
@@ -18,6 +19,10 @@ from scipy.stats import norm
 from scipy.stats import qmc as scipy_qmc
 import warnings
 
+from ..uncertainty.correlation import (
+    latent_correlation_factor,
+    validate_latent_correlation,
+)
 from ..uncertainty.parameters import Parameter, ParameterType
 from ..uncertainty.specification.models import (
     UncertaintySpecification,
@@ -46,21 +51,8 @@ def _coerce_specification(specification: Any) -> UncertaintySpecification:
 
 
 def _is_stochastic(parameter: Parameter) -> bool:
-    uncertainty = parameter.uncertainty
-    class_name = type(uncertainty).__name__
-    if class_name in {"NoUncertainty", "BiasUncertainty"}:
-        return False
-    distribution = getattr(uncertainty, "distribution", None)
-    if (
-        distribution is not None
-        and type(distribution).__name__.endswith("DiracDeltaDistribution")
-        or type(distribution).__name__ == "DiracDeltaDistribution"
-    ):
-        return False
-    # Categorical dirac distributions are also non-stochastic.
-    if distribution is not None and "DiracDelta" in type(distribution).__name__:
-        return False
-    return True
+    """Explicit typed/domain predicate for non-degenerate stochasticity."""
+    return bool(parameter.uncertainty.is_stochastic())
 
 
 _SUPPORTED_PARAMETER_TYPES = {
@@ -75,34 +67,10 @@ def _validate_matrix(name: str, matrix: np.ndarray, d: int) -> None:
         raise ValueError(
             f"dependence group {name!r}: correlation matrix must be {d}x{d}"
         )
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError(
-            f"dependence group {name!r}: correlation entries must be finite"
-        )
-    eps = float(np.finfo(float).eps)
-    tol = 100.0 * eps * d * max(1.0, float(np.linalg.norm(matrix, 2)))
-    if np.any(matrix < -1.0 - tol) or np.any(matrix > 1.0 + tol):
-        raise ValueError(
-            f"dependence group {name!r}: correlation entries must lie in [-1, 1]"
-        )
-    if np.any(np.abs(np.diag(matrix) - 1.0) > tol):
-        raise ValueError(
-            f"dependence group {name!r}: correlation matrix must have a unit diagonal"
-        )
-    if np.any(np.abs(matrix - matrix.T) > tol):
-        raise ValueError(
-            f"dependence group {name!r}: correlation matrix must be symmetric"
-        )
     try:
-        eigvals = np.linalg.eigvalsh((matrix + matrix.T) / 2.0)
-    except np.linalg.LinAlgError as exc:
-        raise ValueError(
-            f"dependence group {name!r}: correlation matrix must be positive semidefinite"
-        ) from exc
-    if float(eigvals.min()) < -tol:
-        raise ValueError(
-            f"dependence group {name!r}: correlation matrix must be positive semidefinite"
-        )
+        validate_latent_correlation(matrix)
+    except ValueError as exc:
+        raise ValueError(f"dependence group {name!r}: {exc}") from exc
 
 
 @dataclass
@@ -162,47 +130,18 @@ class SamplingPlan:
         if self.seed is not None:
             self.seed = int(self.seed)
 
-    def _make_id(self, scenario_values: dict[str, Any]) -> str:
-        gen = self.id_generator
-        if isinstance(gen, type):
-            if issubclass(gen, DeterministicHashGenerator):
-                id_gen: Any = gen(scenario=scenario_values)
-            else:
-                id_gen = gen()
-            return id_gen.generate()
-        return gen.generate()
-
-    def generate(
+    def _build_context(
         self,
-        specification: Any = None,
-        n: int | None = None,
-        *,
-        count: int | None = None,
-        num_samples: int | None = None,
-        size: int | None = None,
-        seed: int | None = None,
-        branch_allocation: Any = None,
-        branch_counts: Any = None,
-        complete_mixture: Any = None,
-    ) -> Generator[Scenario, None, None]:
-        """Validate and generate scenarios.
-
-        The method returns a lazy generator.
-        Validation is performed when iteration begins before the first scenario is yielded.
-        It does not return a materialized list.
-        The spec's public example wraps ``plan.generate(...)`` in ``list(...)``::
-
-            scenarios = list(plan.generate(specification, n=128))
-
-        Canonical branch API (issue #74 review):
-
-        - ``branch_allocation``: ``"iid"`` or ``"stratified"``.
-        - ``branch_counts``: per-branch counts for stratified allocation.
-        - ``complete_mixture``: require positive-probability branches to have
-          positive allocation (default ``True``).
-
-        Unknown keyword arguments are rejected.
-        """
+        specification,
+        n,
+        count=None,
+        num_samples=None,
+        size=None,
+        seed=None,
+        branch_allocation=None,
+        branch_counts=None,
+        complete_mixture=None,
+    ):
         # Resolve specification.
         if specification is None:
             specification = self.specification
@@ -290,6 +229,7 @@ class SamplingPlan:
         all_group_params: list[str] = []
         group_param_sets: dict[str, list[str]] = {}
         group_matrices: dict[str, np.ndarray] = {}
+        group_factors: dict[str, np.ndarray] = {}
         for group_name, group_def in group_defs.items():
             param_names = list(group_def.parameters)
             if not param_names:
@@ -298,6 +238,7 @@ class SamplingPlan:
             _validate_matrix(str(group_name), matrix, len(param_names))
             group_param_sets[str(group_name)] = param_names
             group_matrices[str(group_name)] = matrix
+            group_factors[str(group_name)] = latent_correlation_factor(matrix)
             for pname in param_names:
                 if pname not in parameters:
                     raise SpecificationError(
@@ -537,7 +478,14 @@ class SamplingPlan:
                     pd = PD.model_validate(praw)
                 else:
                     pd = praw
-                bp[pname] = pd.create_parameter(name=pname)
+                param = pd.create_parameter(name=pname)
+                bp[pname] = param
+                if pname in group_members and not _is_stochastic(param):
+                    raise ValueError(
+                        "scenario branch may not replace a dependence-group "
+                        f"member with a constant/Dirac/non-stochastic "
+                        f"marginal: {pname!r} in branch {bname!r}"
+                    )
             branch_parameters_map[bname] = bp
 
         # Provenance.
@@ -595,12 +543,9 @@ class SamplingPlan:
             # group draws
             for group_name in sorted(group_defs):
                 param_names = group_param_sets[group_name]
-                matrix = group_matrices[group_name]
+                factor = group_factors[group_name]
                 d = len(param_names)
-                if d == 1:
-                    z = np.asarray([rng_local.standard_normal()], dtype=float)
-                else:
-                    z = rng_local.multivariate_normal(mean=np.zeros(d), cov=matrix)
+                z = factor @ np.atleast_1d(rng_local.standard_normal(d)).astype(float)
                 z = np.atleast_1d(z).astype(float)
                 for idx, pname in enumerate(param_names):
                     if pname in values:
@@ -634,6 +579,66 @@ class SamplingPlan:
                     )
             return values
 
+        _ctx_locals = {
+            key: value
+            for key, value in locals().items()
+            if key not in ("self", "_ctx_locals")
+        }
+        return SimpleNamespace(**_ctx_locals)
+
+    def _emit_without_scenarios(self, ctx):
+        specification = ctx.specification  # noqa: F841
+        n = ctx.n  # noqa: F841
+        count = ctx.count  # noqa: F841
+        num_samples = ctx.num_samples  # noqa: F841
+        size = ctx.size  # noqa: F841
+        seed = ctx.seed  # noqa: F841
+        branch_allocation = ctx.branch_allocation  # noqa: F841
+        branch_counts = ctx.branch_counts  # noqa: F841
+        complete_mixture = ctx.complete_mixture  # noqa: F841
+        spec = ctx.spec  # noqa: F841
+        requested_seed = ctx.requested_seed  # noqa: F841
+        is_sobol = ctx.is_sobol  # noqa: F841
+        sampler_name = ctx.sampler_name  # noqa: F841
+        strategy_name = ctx.strategy_name  # noqa: F841
+        branches = ctx.branches  # noqa: F841
+        has_scenarios = ctx.has_scenarios  # noqa: F841
+        name = ctx.name  # noqa: F841
+        raw_groups = ctx.raw_groups  # noqa: F841
+        group_items = ctx.group_items  # noqa: F841
+        group_members = ctx.group_members  # noqa: F841
+        branch_items_list = ctx.branch_items_list  # noqa: F841
+        branch_map = ctx.branch_map  # noqa: F841
+        branch_probs = ctx.branch_probs  # noqa: F841
+        options = ctx.options  # noqa: F841
+        mode_candidates = ctx.mode_candidates  # noqa: F841
+        resolved_mode = ctx.resolved_mode  # noqa: F841
+        cand = ctx.cand  # noqa: F841
+        count_candidates = ctx.count_candidates  # noqa: F841
+        cm_candidates = ctx.cm_candidates  # noqa: F841
+        resolved_complete = ctx.resolved_complete  # noqa: F841
+        seed_sequence = ctx.seed_sequence  # noqa: F841
+        effective_seed = ctx.effective_seed  # noqa: F841
+        rng = ctx.rng  # noqa: F841
+        hydroforge = ctx.hydroforge  # noqa: F841
+        hf_version = ctx.hf_version  # noqa: F841
+        library_versions = ctx.library_versions  # noqa: F841
+        resolved_counts = ctx.resolved_counts  # noqa: F841
+        n_total = ctx.n_total  # noqa: F841
+        n_total_int = ctx.n_total_int  # noqa: F841
+        branch_prov_list = ctx.branch_prov_list  # noqa: F841
+        provenance = ctx.provenance  # noqa: F841
+        _sample_values = ctx._sample_values  # noqa: F841
+        all_group_params = ctx.all_group_params  # noqa: F841
+        branch_names = ctx.branch_names  # noqa: F841
+        branch_parameters_map = ctx.branch_parameters_map  # noqa: F841
+        group_defs = ctx.group_defs  # noqa: F841
+        group_matrices = ctx.group_matrices  # noqa: F841
+        group_factors = ctx.group_factors  # noqa: F841
+        group_param_sets = ctx.group_param_sets  # noqa: F841
+        independent_params = ctx.independent_params  # noqa: F841
+        parameters = ctx.parameters  # noqa: F841
+        resolved_counts_raw = ctx.resolved_counts_raw  # noqa: F841
         # No scenarios.
         if not has_scenarios:
             if is_sobol:
@@ -667,12 +672,9 @@ class SamplingPlan:
                 values = {}
                 for group_name in sorted(group_defs):
                     param_names = group_param_sets[group_name]
-                    matrix = group_matrices[group_name]
+                    factor = group_factors[group_name]
                     d = len(param_names)
-                    if d == 1:
-                        z = np.asarray([rng.standard_normal()], dtype=float)
-                    else:
-                        z = rng.multivariate_normal(mean=np.zeros(d), cov=matrix)
+                    z = factor @ np.atleast_1d(rng.standard_normal(d)).astype(float)
                     z = np.atleast_1d(z).astype(float)
                     for idx, pname in enumerate(param_names):
                         u = float(norm.cdf(float(z[idx])))
@@ -711,6 +713,59 @@ class SamplingPlan:
                 )
             return
 
+    def _emit_iid(self, ctx):
+        specification = ctx.specification  # noqa: F841
+        n = ctx.n  # noqa: F841
+        count = ctx.count  # noqa: F841
+        num_samples = ctx.num_samples  # noqa: F841
+        size = ctx.size  # noqa: F841
+        seed = ctx.seed  # noqa: F841
+        branch_allocation = ctx.branch_allocation  # noqa: F841
+        branch_counts = ctx.branch_counts  # noqa: F841
+        complete_mixture = ctx.complete_mixture  # noqa: F841
+        spec = ctx.spec  # noqa: F841
+        requested_seed = ctx.requested_seed  # noqa: F841
+        is_sobol = ctx.is_sobol  # noqa: F841
+        sampler_name = ctx.sampler_name  # noqa: F841
+        strategy_name = ctx.strategy_name  # noqa: F841
+        branches = ctx.branches  # noqa: F841
+        has_scenarios = ctx.has_scenarios  # noqa: F841
+        name = ctx.name  # noqa: F841
+        raw_groups = ctx.raw_groups  # noqa: F841
+        group_items = ctx.group_items  # noqa: F841
+        group_members = ctx.group_members  # noqa: F841
+        branch_items_list = ctx.branch_items_list  # noqa: F841
+        branch_map = ctx.branch_map  # noqa: F841
+        branch_probs = ctx.branch_probs  # noqa: F841
+        options = ctx.options  # noqa: F841
+        mode_candidates = ctx.mode_candidates  # noqa: F841
+        resolved_mode = ctx.resolved_mode  # noqa: F841
+        cand = ctx.cand  # noqa: F841
+        count_candidates = ctx.count_candidates  # noqa: F841
+        cm_candidates = ctx.cm_candidates  # noqa: F841
+        resolved_complete = ctx.resolved_complete  # noqa: F841
+        seed_sequence = ctx.seed_sequence  # noqa: F841
+        effective_seed = ctx.effective_seed  # noqa: F841
+        rng = ctx.rng  # noqa: F841
+        hydroforge = ctx.hydroforge  # noqa: F841
+        hf_version = ctx.hf_version  # noqa: F841
+        library_versions = ctx.library_versions  # noqa: F841
+        resolved_counts = ctx.resolved_counts  # noqa: F841
+        n_total = ctx.n_total  # noqa: F841
+        n_total_int = ctx.n_total_int  # noqa: F841
+        branch_prov_list = ctx.branch_prov_list  # noqa: F841
+        provenance = ctx.provenance  # noqa: F841
+        _sample_values = ctx._sample_values  # noqa: F841
+        all_group_params = ctx.all_group_params  # noqa: F841
+        branch_names = ctx.branch_names  # noqa: F841
+        branch_parameters_map = ctx.branch_parameters_map  # noqa: F841
+        group_defs = ctx.group_defs  # noqa: F841
+        group_matrices = ctx.group_matrices  # noqa: F841
+        group_factors = ctx.group_factors  # noqa: F841
+        group_param_sets = ctx.group_param_sets  # noqa: F841
+        independent_params = ctx.independent_params  # noqa: F841
+        parameters = ctx.parameters  # noqa: F841
+        resolved_counts_raw = ctx.resolved_counts_raw  # noqa: F841
         # IID mode.
         if resolved_mode == "iid":
             probs_arr = np.asarray(branch_probs, dtype=float)
@@ -748,7 +803,7 @@ class SamplingPlan:
                 pointers = {b: 0 for b in branch_names}
                 for branch_choice in branch_sequence:
                     branch = branch_map[branch_choice]
-                    p_branch = float(_branch_get(branch, "probability"))
+                    p_branch = float(_branch_get(branch, "probability"))  # noqa: F841
                     child_seed = cast(int, branch_child_seeds[branch_choice])
                     vals_list = branch_designs[branch_choice]
                     idx = pointers[branch_choice]
@@ -782,7 +837,7 @@ class SamplingPlan:
                     child_rng = np.random.default_rng(child_seed)
                     branch_choice = str(rng.choice(branch_names, p=probs_arr))
                     branch = branch_map[branch_choice]
-                    p_branch = float(_branch_get(branch, "probability"))
+                    p_branch = float(_branch_get(branch, "probability"))  # noqa: F841
                     values = _sample_values(branch_choice, branch, child_rng)
                     scenario_id = self._make_id(values)
                     metadata = {
@@ -806,89 +861,207 @@ class SamplingPlan:
                         metadata=metadata,
                         weight=1.0 / n,
                     )
+
+    def _emit_stratified(self, ctx):
+        specification = ctx.specification  # noqa: F841
+        n = ctx.n  # noqa: F841
+        count = ctx.count  # noqa: F841
+        num_samples = ctx.num_samples  # noqa: F841
+        size = ctx.size  # noqa: F841
+        seed = ctx.seed  # noqa: F841
+        branch_allocation = ctx.branch_allocation  # noqa: F841
+        branch_counts = ctx.branch_counts  # noqa: F841
+        complete_mixture = ctx.complete_mixture  # noqa: F841
+        spec = ctx.spec  # noqa: F841
+        requested_seed = ctx.requested_seed  # noqa: F841
+        is_sobol = ctx.is_sobol  # noqa: F841
+        sampler_name = ctx.sampler_name  # noqa: F841
+        strategy_name = ctx.strategy_name  # noqa: F841
+        branches = ctx.branches  # noqa: F841
+        has_scenarios = ctx.has_scenarios  # noqa: F841
+        name = ctx.name  # noqa: F841
+        raw_groups = ctx.raw_groups  # noqa: F841
+        group_items = ctx.group_items  # noqa: F841
+        group_members = ctx.group_members  # noqa: F841
+        branch_items_list = ctx.branch_items_list  # noqa: F841
+        branch_map = ctx.branch_map  # noqa: F841
+        branch_probs = ctx.branch_probs  # noqa: F841
+        options = ctx.options  # noqa: F841
+        mode_candidates = ctx.mode_candidates  # noqa: F841
+        resolved_mode = ctx.resolved_mode  # noqa: F841
+        cand = ctx.cand  # noqa: F841
+        count_candidates = ctx.count_candidates  # noqa: F841
+        cm_candidates = ctx.cm_candidates  # noqa: F841
+        resolved_complete = ctx.resolved_complete  # noqa: F841
+        seed_sequence = ctx.seed_sequence  # noqa: F841
+        effective_seed = ctx.effective_seed  # noqa: F841
+        rng = ctx.rng  # noqa: F841
+        hydroforge = ctx.hydroforge  # noqa: F841
+        hf_version = ctx.hf_version  # noqa: F841
+        library_versions = ctx.library_versions  # noqa: F841
+        resolved_counts = ctx.resolved_counts  # noqa: F841
+        n_total = ctx.n_total  # noqa: F841
+        n_total_int = ctx.n_total_int  # noqa: F841
+        branch_prov_list = ctx.branch_prov_list  # noqa: F841
+        provenance = ctx.provenance  # noqa: F841
+        _sample_values = ctx._sample_values  # noqa: F841
+        all_group_params = ctx.all_group_params  # noqa: F841
+        branch_names = ctx.branch_names  # noqa: F841
+        branch_parameters_map = ctx.branch_parameters_map  # noqa: F841
+        group_defs = ctx.group_defs  # noqa: F841
+        group_matrices = ctx.group_matrices  # noqa: F841
+        group_factors = ctx.group_factors  # noqa: F841
+        group_param_sets = ctx.group_param_sets  # noqa: F841
+        independent_params = ctx.independent_params  # noqa: F841
+        parameters = ctx.parameters  # noqa: F841
+        resolved_counts_raw = ctx.resolved_counts_raw  # noqa: F841
+        # stratified
+        if is_sobol:
+            for bname in branch_names:
+                cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
+                if cnt <= 0:
+                    continue
+                branch = branch_map[bname]
+                p_branch = float(_branch_get(branch, "probability"))
+                w = p_branch / cnt if cnt else 0.0
+                child_seed = int(rng.integers(0, 2**63 - 1))
+                child_rng = np.random.default_rng(child_seed)
+                fixed = _branch_get(branch, "values", {}) or {}
+                if fixed is None:
+                    fixed = {}
+                vals_list = _generate_sobol_design(
+                    branch_parameters_map[bname],
+                    dict(fixed),
+                    cnt,
+                    child_rng,
+                    group_defs,
+                    group_param_sets,
+                    group_matrices,
+                    set(all_group_params),
+                )
+                for values in vals_list:
+                    scenario_id = self._make_id(values)
+                    metadata = {
+                        "effective_seed": effective_seed,
+                        "child_seed": child_seed,
+                        "child_seeds": [child_seed],
+                        "seed": child_seed,
+                        "branch": bname,
+                        "branch_id": bname,
+                        "branch_name": bname,
+                        "scenario_branch": bname,
+                        "branch_allocation": resolved_mode,
+                        "allocation": resolved_mode,
+                        "sampler": sampler_name,
+                        "strategy": strategy_name,
+                        "provenance": dict(provenance),
+                    }
+                    yield Scenario(
+                        values=values,
+                        id=scenario_id,
+                        metadata=metadata,
+                        weight=w,
+                    )
         else:
-            # stratified
-            if is_sobol:
-                for bname in branch_names:
-                    cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
-                    if cnt <= 0:
-                        continue
-                    branch = branch_map[bname]
-                    p_branch = float(_branch_get(branch, "probability"))
-                    w = p_branch / cnt if cnt else 0.0
+            for bname in branch_names:
+                cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
+                if cnt <= 0:
+                    continue
+                branch = branch_map[bname]
+                p_branch = float(_branch_get(branch, "probability"))
+                w = p_branch / cnt if cnt else 0.0
+                for j in range(cnt):
                     child_seed = int(rng.integers(0, 2**63 - 1))
                     child_rng = np.random.default_rng(child_seed)
-                    fixed = _branch_get(branch, "values", {}) or {}
-                    if fixed is None:
-                        fixed = {}
-                    vals_list = _generate_sobol_design(
-                        branch_parameters_map[bname],
-                        dict(fixed),
-                        cnt,
-                        child_rng,
-                        group_defs,
-                        group_param_sets,
-                        group_matrices,
-                        set(all_group_params),
+                    values = _sample_values(bname, branch, child_rng)
+                    scenario_id = self._make_id(values)
+                    metadata = {
+                        "effective_seed": effective_seed,
+                        "child_seed": child_seed,
+                        "child_seeds": [child_seed],
+                        "seed": child_seed,
+                        "branch": bname,
+                        "branch_id": bname,
+                        "branch_name": bname,
+                        "scenario_branch": bname,
+                        "branch_allocation": resolved_mode,
+                        "allocation": resolved_mode,
+                        "sampler": sampler_name,
+                        "strategy": strategy_name,
+                        "provenance": dict(provenance),
+                    }
+                    yield Scenario(
+                        values=values,
+                        id=scenario_id,
+                        metadata=metadata,
+                        weight=w,
                     )
-                    for values in vals_list:
-                        scenario_id = self._make_id(values)
-                        metadata = {
-                            "effective_seed": effective_seed,
-                            "child_seed": child_seed,
-                            "child_seeds": [child_seed],
-                            "seed": child_seed,
-                            "branch": bname,
-                            "branch_id": bname,
-                            "branch_name": bname,
-                            "scenario_branch": bname,
-                            "branch_allocation": resolved_mode,
-                            "allocation": resolved_mode,
-                            "sampler": sampler_name,
-                            "strategy": strategy_name,
-                            "provenance": dict(provenance),
-                        }
-                        yield Scenario(
-                            values=values,
-                            id=scenario_id,
-                            metadata=metadata,
-                            weight=w,
-                        )
-            else:
-                for bname in branch_names:
-                    cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
-                    if cnt <= 0:
-                        continue
-                    branch = branch_map[bname]
-                    p_branch = float(_branch_get(branch, "probability"))
-                    w = p_branch / cnt if cnt else 0.0
-                    for j in range(cnt):
-                        child_seed = int(rng.integers(0, 2**63 - 1))
-                        child_rng = np.random.default_rng(child_seed)
-                        values = _sample_values(bname, branch, child_rng)
-                        scenario_id = self._make_id(values)
-                        metadata = {
-                            "effective_seed": effective_seed,
-                            "child_seed": child_seed,
-                            "child_seeds": [child_seed],
-                            "seed": child_seed,
-                            "branch": bname,
-                            "branch_id": bname,
-                            "branch_name": bname,
-                            "scenario_branch": bname,
-                            "branch_allocation": resolved_mode,
-                            "allocation": resolved_mode,
-                            "sampler": sampler_name,
-                            "strategy": strategy_name,
-                            "provenance": dict(provenance),
-                        }
-                        yield Scenario(
-                            values=values,
-                            id=scenario_id,
-                            metadata=metadata,
-                            weight=w,
-                        )
 
+    def _make_id(self, scenario_values: dict[str, Any]) -> str:
+        gen = self.id_generator
+        if isinstance(gen, type):
+            if issubclass(gen, DeterministicHashGenerator):
+                id_gen: Any = gen(scenario=scenario_values)
+            else:
+                id_gen = gen()
+            return id_gen.generate()
+        return gen.generate()
+
+    def generate(
+        self,
+        specification: Any = None,
+        n: int | None = None,
+        *,
+        count: int | None = None,
+        num_samples: int | None = None,
+        size: int | None = None,
+        seed: int | None = None,
+        branch_allocation: Any = None,
+        branch_counts: Any = None,
+        complete_mixture: Any = None,
+    ) -> Generator[Scenario, None, None]:
+        """Validate and generate scenarios.
+
+        The method returns a lazy generator.
+        Validation is performed when iteration begins before the first scenario is yielded.
+        It does not return a materialized list.
+        The spec's public example wraps ``plan.generate(...)`` in ``list(...)``::
+
+            scenarios = list(plan.generate(specification, n=128))
+
+        Canonical branch API (issue #74 review):
+
+        - ``branch_allocation``: ``"iid"`` or ``"stratified"``.
+        - ``branch_counts``: per-branch counts for stratified allocation.
+        - ``complete_mixture``: require positive-probability branches to have
+          positive allocation (default ``True``).
+
+        Unknown keyword arguments are rejected.
+        """
+        ctx = self._build_context(
+            specification,
+            n,
+            count,
+            num_samples,
+            size,
+            seed,
+            branch_allocation,
+            branch_counts,
+            complete_mixture,
+        )
+        # Unpack for the delegation conditions below.
+        has_scenarios = ctx.has_scenarios  # noqa: F841
+        resolved_mode = ctx.resolved_mode  # noqa: F841
+
+        # Delegate scenario emission to focused helpers.
+        if not has_scenarios:
+            yield from self._emit_without_scenarios(ctx)
+            return
+
+        if resolved_mode == "iid":
+            yield from self._emit_iid(ctx)
+        else:
+            yield from self._emit_stratified(ctx)
         # no further yields
 
 
@@ -1001,13 +1174,11 @@ def _generate_sobol_design(
             warnings.simplefilter("ignore")
             unit = np.asarray(sobol.random(m), dtype=float)
 
-    # Precompute Cholesky-like (eigendecomposition) factors for groups.
+    # Shared eigendecomposition factor for each group.
     group_factors: dict[str, np.ndarray] = {}
     for group_name in group_defs:
         matrix = np.asarray(group_matrices[group_name], dtype=float)
-        w, V = np.linalg.eigh((matrix + matrix.T) / 2.0)
-        w = np.clip(w, 0.0, None)
-        group_factors[str(group_name)] = V * np.sqrt(w)
+        group_factors[str(group_name)] = latent_correlation_factor(matrix)
 
     # Precompute dimension indices outside the per-point loop.
     group_param_indices: dict[str, list[int]] = {}
@@ -1034,7 +1205,7 @@ def _generate_sobol_design(
             return sampled.item()
         return sampled
 
-    result: list[dict[str, Any]] = []
+    design_rows: list[dict[str, Any]] = []
     for i in range(m):
         values: dict[str, Any] = dict(fixed)
         # Group transforms.
@@ -1082,6 +1253,6 @@ def _generate_sobol_design(
         for pname in params:
             if pname not in values:
                 raise ValueError(f"parameter {pname!r} was not sampled")
-        result.append(values)
+        design_rows.append(values)
 
-    return result
+    return design_rows

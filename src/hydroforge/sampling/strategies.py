@@ -1563,10 +1563,9 @@ class MixedStrategySampler(Sampler):
 
     @staticmethod
     def _is_parameter_like(value: Any) -> bool:
-        return (
-            not isinstance(value, (str, bytes, Mapping, list, tuple, set, frozenset))
-            and hasattr(value, "name")
-        )
+        return not isinstance(
+            value, (str, bytes, Mapping, list, tuple, set, frozenset)
+        ) and hasattr(value, "name")
 
     @staticmethod
     def _parameter_name(parameter: Any) -> str:
@@ -1658,9 +1657,7 @@ class MixedStrategySampler(Sampler):
             f"got {type(item)!r}"
         )
 
-    def _normalize_dependence_groups(
-        self, value: Any
-    ) -> list[frozenset[str]]:
+    def _normalize_dependence_groups(self, value: Any) -> list[frozenset[str]]:
         if value is None:
             return []
         if isinstance(value, str):
@@ -1673,9 +1670,7 @@ class MixedStrategySampler(Sampler):
         if isinstance(value, Mapping):
             for name, item in value.items():
                 if not isinstance(name, str) or not name:
-                    raise ValueError(
-                        "dependence group names must be non-empty strings"
-                    )
+                    raise ValueError("dependence group names must be non-empty strings")
                 groups.append(
                     self._normalize_one_dependence_group(item, f"group {name!r}")
                 )
@@ -1690,9 +1685,7 @@ class MixedStrategySampler(Sampler):
             else:
                 for index, item in enumerate(value):
                     groups.append(
-                        self._normalize_one_dependence_group(
-                            item, f"group {index}"
-                        )
+                        self._normalize_one_dependence_group(item, f"group {index}")
                     )
         else:
             raise ValueError(
