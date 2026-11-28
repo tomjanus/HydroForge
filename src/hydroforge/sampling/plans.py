@@ -128,6 +128,19 @@ class SamplingPlan:
     seed: int | None = None
     id_generator: Any = None
     options: dict[str, Any] | None = None
+    branch_allocation: Any = None
+    allocation: Any = None
+    allocation_mode: Any = None
+    branch_mode: Any = None
+    mode: Any = None
+    branch_counts: Any = None
+    branch_n: Any = None
+    branch_ns: Any = None
+    allocations: Any = None
+    counts: Any = None
+    n_per_branch: Any = None
+    branch_sample_counts: Any = None
+    complete_mixture: Any = None
 
     def __post_init__(self) -> None:
         if isinstance(self.strategy, str):
@@ -167,6 +180,20 @@ class SamplingPlan:
         num_samples: int | None = None,
         size: int | None = None,
         seed: int | None = None,
+        branch_allocation: Any = None,
+        allocation: Any = None,
+        allocation_mode: Any = None,
+        branch_mode: Any = None,
+        mode: Any = None,
+        branch_counts: Any = None,
+        branch_n: Any = None,
+        branch_ns: Any = None,
+        allocations: Any = None,
+        counts: Any = None,
+        n_per_branch: Any = None,
+        branch_sample_counts: Any = None,
+        complete_mixture: Any = None,
+        **kwargs: Any,
     ) -> Generator[Scenario, None, None]:
         """Validate and generate scenarios.
 
@@ -191,11 +218,10 @@ class SamplingPlan:
                 if count is not None
                 else num_samples if num_samples is not None else size
             )
-        if n is None:
-            raise ValueError("number of samples 'n' must be provided")
-        n = int(cast(int, n))
-        if n <= 0:
-            raise ValueError(f"Number of samples must be positive, got {n}")
+        if n is not None:
+            n = int(cast(int, n))
+            if n <= 0:
+                raise ValueError(f"Number of samples must be positive, got {n}")
 
         # Resolve seed (allow override).
         requested_seed = self.seed if seed is None else seed
@@ -215,14 +241,11 @@ class SamplingPlan:
                 f"got {self.strategy!r}"
             )
 
-        # Scenario branches are downstream.
-        if spec.scenarios:
-            raise ValueError(
-                "Scenario-branch sampling is not supported by the Monte Carlo "
-                "SamplingPlan"
-            )
+        # Scenario branches (conditional scenario sampling, issue #74).
+        branches = _branch_items(spec)
+        has_scenarios = bool(branches)
 
-        # Build parameters.
+        # Build parameters (global).
         if not spec.parameters:
             raise ValueError("specification defines no parameters")
         parameters: dict[str, Parameter] = {}
@@ -249,7 +272,6 @@ class SamplingPlan:
             if isinstance(group_raw, DependenceGroupDefinition):
                 group_defs[str(group_name)] = group_raw
             elif isinstance(group_raw, Mapping):
-                # Re-validate via model.
                 from ..uncertainty.specification.models import (
                     DependenceGroupDefinition as DGD,
                 )
@@ -295,6 +317,145 @@ class SamplingPlan:
         if len(set(all_group_params)) != len(all_group_params):
             raise ValueError("dependence groups must be disjoint")
 
+        group_members = set(all_group_params)
+
+        # Validate scenario branches (fixed values only outside groups, etc.).
+        branch_items_list = branches
+        branch_map: dict[str, Any] = {}
+        branch_names: list[str] = []
+        branch_probs: list[float] = []
+        for bname, branch in branch_items_list:
+            if bname in branch_map:
+                raise ValueError(f"duplicate scenario branch name {bname!r}")
+            branch_map[bname] = branch
+            branch_names.append(bname)
+            p = _branch_get(branch, "probability", None)
+            if p is None:
+                raise ValueError(f"branch {bname!r} missing probability")
+            p = float(p)
+            if not np.isfinite(p) or p < 0.0 or p > 1.0:
+                raise ValueError(f"branch {bname!r} has invalid probability")
+            branch_probs.append(p)
+            values_raw = _branch_get(branch, "values", {}) or {}
+            if not isinstance(values_raw, Mapping):
+                raise ValueError(f"branch {bname!r} values must be a mapping")
+            for vname in values_raw:
+                if vname not in parameters:
+                    raise ValueError(
+                        f"unknown parameter {vname!r} in branch {bname!r} values"
+                    )
+                if vname in group_members:
+                    raise ValueError(
+                        f"scenario branch may not fix a dependence-group member: "
+                        f"{vname!r} in branch {bname!r}"
+                    )
+            overrides_raw = _branch_get(branch, "overrides", {}) or {}
+            if overrides_raw is None:
+                overrides_raw = {}
+            if not isinstance(overrides_raw, Mapping):
+                raise ValueError(f"branch {bname!r} overrides must be a mapping")
+            for pname, praw in overrides_raw.items():
+                if pname not in parameters:
+                    raise ValueError(
+                        f"unknown parameter {pname!r} in branch {bname!r} overrides"
+                    )
+
+        # Probability sum check.
+        if branch_items_list:
+            k = len(branch_probs)
+            eps = float(np.finfo(float).eps)
+            prob_tol = (
+                100.0
+                * eps
+                * max(1, k)
+                * max(1.0, float(sum(abs(p) for p in branch_probs)))
+            )
+            if abs(sum(branch_probs) - 1.0) > prob_tol:
+                raise ValueError("scenario branch probabilities must sum to 1")
+
+        # Resolve allocation mode.
+        mode_candidates = [
+            branch_allocation,
+            allocation,
+            allocation_mode,
+            branch_mode,
+            mode,
+            getattr(self, "branch_allocation", None),
+            getattr(self, "allocation", None),
+            getattr(self, "allocation_mode", None),
+            getattr(self, "branch_mode", None),
+            getattr(self, "mode", None),
+        ]
+        options = dict(self.options or {})
+        mode_candidates.extend(
+            [
+                options.get("branch_allocation"),
+                options.get("allocation"),
+                options.get("allocation_mode"),
+                options.get("branch_mode"),
+                options.get("mode"),
+            ]
+        )
+        # kwargs aliases
+        for key in (
+            "branch_allocation",
+            "allocation",
+            "allocation_mode",
+            "branch_mode",
+            "mode",
+            "allocation_mode",
+        ):
+            if key in kwargs and kwargs.get(key) is not None:
+                mode_candidates.append(kwargs.get(key))
+
+        resolved_mode = None
+        for cand in mode_candidates:
+            if cand is not None:
+                resolved_mode = _normalize_branch_allocation(cand)
+                break
+
+        # Resolve counts.
+        count_candidates = [
+            branch_counts,
+            branch_n,
+            branch_ns,
+            allocations,
+            counts,
+            n_per_branch,
+            branch_sample_counts,
+            getattr(self, "branch_counts", None),
+            getattr(self, "branch_n", None),
+            getattr(self, "allocations", None),
+            getattr(self, "counts", None),
+            getattr(self, "n_per_branch", None),
+            getattr(self, "branch_sample_counts", None),
+            options.get("branch_counts"),
+            options.get("allocations"),
+            options.get("counts"),
+            options.get("n_per_branch"),
+            options.get("branch_sample_counts"),
+        ]
+        for key, value in kwargs.items():
+            low = key.lower()
+            if (
+                "count" in low
+                or "alloc" in low
+                or low in {"ns", "branch_n"}
+            ):
+                count_candidates.append(value)
+
+        resolved_counts_raw = None
+        for cand in count_candidates:
+            if cand is not None:
+                resolved_counts_raw = cand
+                break
+
+        if resolved_counts_raw is not None:
+            if resolved_mode is None:
+                resolved_mode = "stratified"
+        if resolved_mode is None:
+            resolved_mode = "iid"
+
         # Effective seed.
         seed_sequence = np.random.SeedSequence(requested_seed)
         effective_seed = int(cast(int, seed_sequence.entropy))
@@ -314,6 +475,120 @@ class SamplingPlan:
         if hf_version is not None:
             library_versions["hydroforge"] = hf_version
 
+        # Resolve counts mapping for stratified mode.
+        resolved_counts: dict[str, int] | None = None
+        if resolved_mode == "stratified":
+            if resolved_counts_raw is None:
+                raise ValueError(
+                    "branch-stratified allocation requires per-branch counts"
+                )
+            if isinstance(resolved_counts_raw, Mapping):
+                resolved_counts = {
+                    str(k): int(v) for k, v in resolved_counts_raw.items()
+                }
+            elif isinstance(resolved_counts_raw, (list, tuple)):
+                # align with branch order
+                if len(resolved_counts_raw) != len(branch_names):
+                    raise ValueError(
+                        "per-branch counts length must match number of branches"
+                    )
+                resolved_counts = {
+                    branch_names[i]: int(resolved_counts_raw[i])
+                    for i in range(len(branch_names))
+                }
+            else:
+                raise ValueError("per-branch counts must be a mapping or sequence")
+
+            # Validate keys.
+            for key in list(resolved_counts.keys()):
+                if key not in branch_map:
+                    raise ValueError(f"unknown branch in allocation: {key!r}")
+            for bname in branch_names:
+                if bname not in resolved_counts:
+                    resolved_counts[bname] = 0
+
+            for bname, cnt in resolved_counts.items():
+                if isinstance(cnt, bool) or not isinstance(cnt, (int, np.integer)):
+                    raise TypeError("branch counts must be integers")
+                cnt_i = int(cnt)
+                if cnt_i < 0:
+                    raise ValueError("branch counts must be non-negative")
+                resolved_counts[bname] = cnt_i
+
+            # Complete mixture: positive-prob branches require >0.
+            for bname, branch in branch_map.items():
+                p = float(_branch_get(branch, "probability"))
+                if p > 0.0 and resolved_counts.get(bname, 0) <= 0:
+                    raise ValueError(
+                        f"branch {bname!r} has positive probability but zero "
+                        "allocation"
+                    )
+
+            n_total = int(sum(resolved_counts.values()))
+            if n_total <= 0:
+                raise ValueError("total branch allocation must be positive")
+        else:
+            # IID mode.
+            if n is None:
+                # allow counts sum as n if provided
+                if resolved_counts_raw is not None:
+                    if isinstance(resolved_counts_raw, Mapping):
+                        n_total = int(sum(int(v) for v in resolved_counts_raw.values()))
+                    elif isinstance(resolved_counts_raw, (list, tuple)):
+                        n_total = int(sum(int(v) for v in resolved_counts_raw))
+                    else:
+                        n_total = None
+                else:
+                    n_total = None
+            else:
+                n_total = int(n)
+            if n_total is None or n_total <= 0:
+                raise ValueError("number of samples 'n' must be provided")
+            n = n_total
+
+        # If n provided in stratified mode, prefer counts sum (already n_total).
+        if resolved_mode == "stratified":
+            n = n_total
+
+        # Pre-validate branch parameters/overrides.
+        branch_parameters_map: dict[str, dict[str, Parameter]] = {}
+        for bname, branch in branch_map.items():
+            bp = dict(parameters)
+            overrides_raw = _branch_get(branch, "overrides", {}) or {}
+            if overrides_raw is None:
+                overrides_raw = {}
+            from ..uncertainty.specification.models import ParameterDefinition as PD
+
+            for pname, praw in overrides_raw.items():
+                if isinstance(praw, PD):
+                    pd = praw
+                elif isinstance(praw, Mapping):
+                    pd = PD.model_validate(praw)
+                else:
+                    pd = praw
+                bp[pname] = pd.create_parameter(name=pname)
+            branch_parameters_map[bname] = bp
+
+        # Provenance.
+        branch_prov_list = []
+        for bname, branch in branch_map.items():
+            cnt = resolved_counts.get(bname, 0) if resolved_counts is not None else None
+            p_branch = float(_branch_get(branch, "probability"))
+            if resolved_mode == "stratified" and cnt and cnt > 0:
+                bw = p_branch / cnt
+            elif resolved_mode == "iid":
+                bw = 1.0 / n if n else None
+            else:
+                bw = None
+            branch_prov_list.append(
+                {
+                    "name": bname,
+                    "probability": p_branch,
+                    "count": cnt,
+                    "weight": bw,
+                }
+            )
+
         provenance = {
             "sampler": "MonteCarloSamplingPlan",
             "strategy": "monte_carlo",
@@ -325,7 +600,9 @@ class SamplingPlan:
                 "parameters": sorted(parameters),
                 "dependence_groups": sorted(group_defs),
             },
-            "branch_allocation": "iid",
+            "branch_allocation": resolved_mode,
+            "branch_names": list(branch_names),
+            "branches": branch_prov_list,
             "library_versions": library_versions,
         }
 
@@ -333,59 +610,231 @@ class SamplingPlan:
             name for name in parameters if name not in set(all_group_params)
         ]
 
-        for _ in range(n):
+        def _sample_values(bname, branch, rng_local):
+            bp = branch_parameters_map[bname]
             values: dict[str, Any] = {}
-
-            # Group draws.
+            # fixed values
+            fixed = _branch_get(branch, "values", {}) or {}
+            if fixed is None:
+                fixed = {}
+            for k, v in fixed.items():
+                values[k] = v
+            # group draws
             for group_name in sorted(group_defs):
                 param_names = group_param_sets[group_name]
                 matrix = group_matrices[group_name]
                 d = len(param_names)
                 if d == 1:
-                    z = np.asarray([rng.standard_normal()], dtype=float)
+                    z = np.asarray([rng_local.standard_normal()], dtype=float)
                 else:
-                    z = rng.multivariate_normal(mean=np.zeros(d), cov=matrix)
+                    z = rng_local.multivariate_normal(mean=np.zeros(d), cov=matrix)
                 z = np.atleast_1d(z).astype(float)
                 for idx, pname in enumerate(param_names):
+                    if pname in values:
+                        continue
                     u = float(norm.cdf(float(z[idx])))
-                    # Clamp to open interval to avoid infinities.
                     u = min(max(u, np.finfo(float).tiny), 1.0 - np.finfo(float).eps)
-                    param = parameters[pname]
+                    param = bp[pname]
                     sampled = param.sample_from_unit(u)
                     if isinstance(sampled, np.generic):
                         sampled = sampled.item()
                     elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
                         sampled = sampled.item()
                     values[pname] = sampled
-
-            # Independent parameters.
+            # independent params
             for pname in sorted(independent_params):
-                param = parameters[pname]
-                u = float(rng.random())
+                if pname in values:
+                    continue
+                param = bp[pname]
+                u = float(rng_local.random())
                 sampled = param.sample_from_unit(u)
                 if isinstance(sampled, np.generic):
                     sampled = sampled.item()
                 elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
                     sampled = sampled.item()
                 values[pname] = sampled
+            # ensure all params present
+            for pname in parameters:
+                if pname not in values:
+                    # fallback global? shouldn't happen
+                    values[pname] = parameters[pname].sample_from_unit(0.5)
+            return values
 
-            scenario_id = self._make_id(values)
-            metadata = {
-                "effective_seed": effective_seed,
-                "sampler": "MonteCarloSamplingPlan",
-                "strategy": "monte_carlo",
-                "provenance": provenance,
-            }
-            yield Scenario(
-                values=values,
-                id=scenario_id,
-                metadata=metadata,
-                weight=1.0 / n,
-            )
+        # No scenarios: original behavior.
+        if not has_scenarios:
+            for _ in range(n):
+                values = {}
+                for group_name in sorted(group_defs):
+                    param_names = group_param_sets[group_name]
+                    matrix = group_matrices[group_name]
+                    d = len(param_names)
+                    if d == 1:
+                        z = np.asarray([rng.standard_normal()], dtype=float)
+                    else:
+                        z = rng.multivariate_normal(mean=np.zeros(d), cov=matrix)
+                    z = np.atleast_1d(z).astype(float)
+                    for idx, pname in enumerate(param_names):
+                        u = float(norm.cdf(float(z[idx])))
+                        u = min(max(u, np.finfo(float).tiny), 1.0 - np.finfo(float).eps)
+                        param = parameters[pname]
+                        sampled = param.sample_from_unit(u)
+                        if isinstance(sampled, np.generic):
+                            sampled = sampled.item()
+                        elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
+                            sampled = sampled.item()
+                        values[pname] = sampled
+                for pname in sorted(independent_params):
+                    param = parameters[pname]
+                    u = float(rng.random())
+                    sampled = param.sample_from_unit(u)
+                    if isinstance(sampled, np.generic):
+                        sampled = sampled.item()
+                    elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
+                        sampled = sampled.item()
+                    values[pname] = sampled
+                scenario_id = self._make_id(values)
+                metadata = {
+                    "effective_seed": effective_seed,
+                    "sampler": "MonteCarloSamplingPlan",
+                    "strategy": "monte_carlo",
+                    "provenance": provenance,
+                }
+                yield Scenario(
+                    values=values,
+                    id=scenario_id,
+                    metadata=metadata,
+                    weight=1.0 / n,
+                )
+            return
 
+        # Child seeds accumulator.
+        child_seeds: list[int] = []
+
+        if resolved_mode == "iid":
+            probs_arr = np.asarray(branch_probs, dtype=float)
+            for i in range(n):
+                child_seed = int(rng.integers(0, 2**63 - 1))
+                child_seeds.append(child_seed)
+                child_rng = np.random.default_rng(child_seed)
+                branch_choice = str(rng.choice(branch_names, p=probs_arr))
+                branch = branch_map[branch_choice]
+                p_branch = float(_branch_get(branch, "probability"))
+                values = _sample_values(branch_choice, branch, child_rng)
+                scenario_id = self._make_id(values)
+                metadata = {
+                    "effective_seed": effective_seed,
+                    "child_seed": child_seed,
+                    "child_seeds": [child_seed],
+                    "seed": child_seed,
+                    "branch": branch_choice,
+                    "branch_id": branch_choice,
+                    "allocation_mode": resolved_mode,
+                    "branch_name": branch_choice,
+                    "scenario_branch": branch_choice,
+                    "branch_allocation": resolved_mode,
+                    "allocation": resolved_mode,
+                    "sampler": "MonteCarloSamplingPlan",
+                    "strategy": "monte_carlo",
+                    "provenance": dict(provenance),
+                }
+                metadata["provenance"]["child_seeds"] = list(child_seeds)
+                yield Scenario(
+                    values=values,
+                    id=scenario_id,
+                    metadata=metadata,
+                    weight=1.0 / n,
+                )
+        else:
+            # stratified
+            for bname in branch_names:
+                cnt = resolved_counts.get(bname, 0)
+                if cnt <= 0:
+                    continue
+                branch = branch_map[bname]
+                p_branch = float(_branch_get(branch, "probability"))
+                w = p_branch / cnt
+                for j in range(cnt):
+                    child_seed = int(rng.integers(0, 2**63 - 1))
+                    child_seeds.append(child_seed)
+                    child_rng = np.random.default_rng(child_seed)
+                    values = _sample_values(bname, branch, child_rng)
+                    scenario_id = self._make_id(values)
+                    metadata = {
+                        "effective_seed": effective_seed,
+                        "child_seed": child_seed,
+                        "child_seeds": [child_seed],
+                        "branch": bname,
+                        "branch_name": bname,
+                        "scenario_branch": bname,
+                        "branch_allocation": resolved_mode,
+                        "allocation": resolved_mode,
+                        "sampler": "MonteCarloSamplingPlan",
+                        "strategy": "monte_carlo",
+                        "provenance": dict(provenance),
+                    }
+                    metadata["provenance"]["child_seeds"] = list(child_seeds)
+                    yield Scenario(
+                        values=values,
+                        id=scenario_id,
+                        metadata=metadata,
+                        weight=w,
+                    )
+
+        # update provenance child seeds (best-effort, already in metadata)
+        provenance["child_seeds"] = list(child_seeds)
+        # no further yields
 
 # Alias for downstream naming convenience.
 MonteCarloSamplingPlan = SamplingPlan
 
 
 __all__ = ["SamplingPlan", "MonteCarloSamplingPlan"]
+
+
+def _branch_items(spec: Any) -> list[tuple[str, Any]]:
+    raw = getattr(spec, "scenarios", None)
+    if raw is None:
+        return []
+    items: list[tuple[str, Any]] = []
+    if isinstance(raw, Mapping):
+        for key, branch in raw.items():
+            items.append((str(key), branch))
+    elif isinstance(raw, (list, tuple)):
+        for index, branch in enumerate(raw):
+            name = None
+            if isinstance(branch, Mapping):
+                name = branch.get("name")
+            else:
+                name = getattr(branch, "name", None)
+            if not name:
+                name = str(index)
+            items.append((str(name), branch))
+    else:
+        raise ValueError("scenarios must be a list or mapping")
+    return items
+
+
+def _branch_get(branch: Any, key: str, default: Any = None) -> Any:
+    if isinstance(branch, Mapping):
+        return branch.get(key, default)
+    try:
+        return getattr(branch, key, default)
+    except Exception:
+        return default
+
+
+def _normalize_branch_allocation(value: Any) -> str:
+    text = str(value).strip().lower().replace("-", "_").replace(" ", "_")
+    if text in {"iid", "i_i_d", "mc", "monte_carlo", "random", "mixture"}:
+        return "iid"
+    if text in {
+        "stratified",
+        "branch_stratified",
+        "branchstratified",
+        "stratified_branch",
+        "explicit",
+        "counts",
+        "allocated",
+    }:
+        return "stratified"
+    raise ValueError(f"unknown branch allocation mode {value!r}")
