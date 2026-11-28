@@ -15,6 +15,8 @@ from typing import Any, Generator, Mapping, cast
 import numpy as np
 from scipy import __version__ as _scipy_version
 from scipy.stats import norm
+from scipy.stats import qmc as scipy_qmc
+import warnings
 
 from ..uncertainty.parameters import Parameter, ParameterType
 from ..uncertainty.specification.models import (
@@ -230,11 +232,18 @@ class SamplingPlan:
                 raise ValueError("seed must be non-negative")
 
         # Strategy support.
-        if self.strategy != SamplingStrategy.MONTE_CARLO:
+        if self.strategy not in (
+            SamplingStrategy.MONTE_CARLO,
+            SamplingStrategy.SOBOL,
+        ):
             raise ValueError(
-                "SamplingPlan only supports Monte Carlo designs in this release; "
+                "SamplingPlan only supports Monte Carlo and scrambled Sobol "
+                "designs in this release; "
                 f"got {self.strategy!r}"
             )
+        is_sobol = self.strategy == SamplingStrategy.SOBOL
+        sampler_name = "SobolSamplingPlan" if is_sobol else "MonteCarloSamplingPlan"
+        strategy_name = "sobol" if is_sobol else "monte_carlo"
 
         # Scenario branches (conditional scenario sampling, issue #74).
         branches = _branch_items(spec)
@@ -552,8 +561,8 @@ class SamplingPlan:
             )
 
         provenance = {
-            "sampler": "MonteCarloSamplingPlan",
-            "strategy": "monte_carlo",
+            "sampler": sampler_name,
+            "strategy": strategy_name,
             "options": dict(self.options or {}),
             "requested_seed": requested_seed,
             "effective_seed": effective_seed,
@@ -623,8 +632,35 @@ class SamplingPlan:
                     )
             return values
 
-        # No scenarios: original behavior.
+        # No scenarios.
         if not has_scenarios:
+            if is_sobol:
+                fixed_values: dict[str, Any] = {}
+                vals_list = _generate_sobol_design(
+                    parameters,
+                    fixed_values,
+                    n,
+                    rng,
+                    group_defs,
+                    group_param_sets,
+                    group_matrices,
+                    set(all_group_params),
+                )
+                for values in vals_list:
+                    scenario_id = self._make_id(values)
+                    metadata = {
+                        "effective_seed": effective_seed,
+                        "sampler": sampler_name,
+                        "strategy": strategy_name,
+                        "provenance": dict(provenance),
+                    }
+                    yield Scenario(
+                        values=values,
+                        id=scenario_id,
+                        metadata=metadata,
+                        weight=1.0 / n,
+                    )
+                return
             for _ in range(n):
                 values = {}
                 for group_name in sorted(group_defs):
@@ -661,8 +697,8 @@ class SamplingPlan:
                 scenario_id = self._make_id(values)
                 metadata = {
                     "effective_seed": effective_seed,
-                    "sampler": "MonteCarloSamplingPlan",
-                    "strategy": "monte_carlo",
+                    "sampler": sampler_name,
+                    "strategy": strategy_name,
                     "provenance": dict(provenance),
                 }
                 yield Scenario(
@@ -676,70 +712,180 @@ class SamplingPlan:
         # IID mode.
         if resolved_mode == "iid":
             probs_arr = np.asarray(branch_probs, dtype=float)
-            for i in range(n_total_int):
-                child_seed = int(rng.integers(0, 2**63 - 1))
-                child_rng = np.random.default_rng(child_seed)
-                branch_choice = str(rng.choice(branch_names, p=probs_arr))
-                branch = branch_map[branch_choice]
-                p_branch = float(_branch_get(branch, "probability"))
-                values = _sample_values(branch_choice, branch, child_rng)
-                scenario_id = self._make_id(values)
-                metadata = {
-                    "effective_seed": effective_seed,
-                    "child_seed": child_seed,
-                    "child_seeds": [child_seed],
-                    "seed": child_seed,
-                    "branch": branch_choice,
-                    "branch_id": branch_choice,
-                    "branch_name": branch_choice,
-                    "scenario_branch": branch_choice,
-                    "branch_allocation": resolved_mode,
-                    "allocation": resolved_mode,
-                    "sampler": "MonteCarloSamplingPlan",
-                    "strategy": "monte_carlo",
-                    "provenance": dict(provenance),
-                }
-                yield Scenario(
-                    values=values,
-                    id=scenario_id,
-                    metadata=metadata,
-                    weight=1.0 / n,
-                )
-        else:
-            # stratified
-            for bname in branch_names:
-                cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
-                if cnt <= 0:
-                    continue
-                branch = branch_map[bname]
-                p_branch = float(_branch_get(branch, "probability"))
-                w = p_branch / cnt if cnt else 0.0
-                for j in range(cnt):
+            if is_sobol:
+                branch_sequence = [
+                    str(rng.choice(branch_names, p=probs_arr))
+                    for _ in range(n_total_int)
+                ]
+                branch_designs: dict[str, list[dict[str, Any]]] = {}
+                branch_child_seeds: dict[str, int | None] = {}
+                for bname in branch_names:
+                    m_count = branch_sequence.count(bname)
+                    if m_count <= 0:
+                        branch_designs[bname] = []
+                        branch_child_seeds[bname] = None
+                        continue
                     child_seed = int(rng.integers(0, 2**63 - 1))
                     child_rng = np.random.default_rng(child_seed)
-                    values = _sample_values(bname, branch, child_rng)
+                    branch = branch_map[bname]
+                    fixed = _branch_get(branch, "values", {}) or {}
+                    if fixed is None:
+                        fixed = {}
+                    vals = _generate_sobol_design(
+                        branch_parameters_map[bname],
+                        dict(fixed),
+                        m_count,
+                        child_rng,
+                        group_defs,
+                        group_param_sets,
+                        group_matrices,
+                        set(all_group_params),
+                    )
+                    branch_designs[bname] = vals
+                    branch_child_seeds[bname] = child_seed
+                pointers = {b: 0 for b in branch_names}
+                for branch_choice in branch_sequence:
+                    branch = branch_map[branch_choice]
+                    p_branch = float(_branch_get(branch, "probability"))
+                    child_seed = cast(int, branch_child_seeds[branch_choice])
+                    vals_list = branch_designs[branch_choice]
+                    idx = pointers[branch_choice]
+                    values = vals_list[idx]
+                    pointers[branch_choice] += 1
                     scenario_id = self._make_id(values)
                     metadata = {
                         "effective_seed": effective_seed,
                         "child_seed": child_seed,
-                        "child_seeds": [child_seed],
+                        "child_seeds": [child_seed] if child_seed is not None else [],
                         "seed": child_seed,
-                        "branch": bname,
-                        "branch_id": bname,
-                        "branch_name": bname,
-                        "scenario_branch": bname,
+                        "branch": branch_choice,
+                        "branch_id": branch_choice,
+                        "branch_name": branch_choice,
+                        "scenario_branch": branch_choice,
                         "branch_allocation": resolved_mode,
                         "allocation": resolved_mode,
-                        "sampler": "MonteCarloSamplingPlan",
-                        "strategy": "monte_carlo",
+                        "sampler": sampler_name,
+                        "strategy": strategy_name,
                         "provenance": dict(provenance),
                     }
                     yield Scenario(
                         values=values,
                         id=scenario_id,
                         metadata=metadata,
-                        weight=w,
+                        weight=1.0 / n,
                     )
+            else:
+                for i in range(n_total_int):
+                    child_seed = int(rng.integers(0, 2**63 - 1))
+                    child_rng = np.random.default_rng(child_seed)
+                    branch_choice = str(rng.choice(branch_names, p=probs_arr))
+                    branch = branch_map[branch_choice]
+                    p_branch = float(_branch_get(branch, "probability"))
+                    values = _sample_values(branch_choice, branch, child_rng)
+                    scenario_id = self._make_id(values)
+                    metadata = {
+                        "effective_seed": effective_seed,
+                        "child_seed": child_seed,
+                        "child_seeds": [child_seed],
+                        "seed": child_seed,
+                        "branch": branch_choice,
+                        "branch_id": branch_choice,
+                        "branch_name": branch_choice,
+                        "scenario_branch": branch_choice,
+                        "branch_allocation": resolved_mode,
+                        "allocation": resolved_mode,
+                        "sampler": sampler_name,
+                        "strategy": strategy_name,
+                        "provenance": dict(provenance),
+                    }
+                    yield Scenario(
+                        values=values,
+                        id=scenario_id,
+                        metadata=metadata,
+                        weight=1.0 / n,
+                    )
+        else:
+            # stratified
+            if is_sobol:
+                for bname in branch_names:
+                    cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
+                    if cnt <= 0:
+                        continue
+                    branch = branch_map[bname]
+                    p_branch = float(_branch_get(branch, "probability"))
+                    w = p_branch / cnt if cnt else 0.0
+                    child_seed = int(rng.integers(0, 2**63 - 1))
+                    child_rng = np.random.default_rng(child_seed)
+                    fixed = _branch_get(branch, "values", {}) or {}
+                    if fixed is None:
+                        fixed = {}
+                    vals_list = _generate_sobol_design(
+                        branch_parameters_map[bname],
+                        dict(fixed),
+                        cnt,
+                        child_rng,
+                        group_defs,
+                        group_param_sets,
+                        group_matrices,
+                        set(all_group_params),
+                    )
+                    for values in vals_list:
+                        scenario_id = self._make_id(values)
+                        metadata = {
+                            "effective_seed": effective_seed,
+                            "child_seed": child_seed,
+                            "child_seeds": [child_seed],
+                            "seed": child_seed,
+                            "branch": bname,
+                            "branch_id": bname,
+                            "branch_name": bname,
+                            "scenario_branch": bname,
+                            "branch_allocation": resolved_mode,
+                            "allocation": resolved_mode,
+                            "sampler": sampler_name,
+                            "strategy": strategy_name,
+                            "provenance": dict(provenance),
+                        }
+                        yield Scenario(
+                            values=values,
+                            id=scenario_id,
+                            metadata=metadata,
+                            weight=w,
+                        )
+            else:
+                for bname in branch_names:
+                    cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
+                    if cnt <= 0:
+                        continue
+                    branch = branch_map[bname]
+                    p_branch = float(_branch_get(branch, "probability"))
+                    w = p_branch / cnt if cnt else 0.0
+                    for j in range(cnt):
+                        child_seed = int(rng.integers(0, 2**63 - 1))
+                        child_rng = np.random.default_rng(child_seed)
+                        values = _sample_values(bname, branch, child_rng)
+                        scenario_id = self._make_id(values)
+                        metadata = {
+                            "effective_seed": effective_seed,
+                            "child_seed": child_seed,
+                            "child_seeds": [child_seed],
+                            "seed": child_seed,
+                            "branch": bname,
+                            "branch_id": bname,
+                            "branch_name": bname,
+                            "scenario_branch": bname,
+                            "branch_allocation": resolved_mode,
+                            "allocation": resolved_mode,
+                            "sampler": sampler_name,
+                            "strategy": strategy_name,
+                            "provenance": dict(provenance),
+                        }
+                        yield Scenario(
+                            values=values,
+                            id=scenario_id,
+                            metadata=metadata,
+                            weight=w,
+                        )
 
         # no further yields
 
@@ -798,3 +944,118 @@ def _normalize_branch_allocation(value: Any) -> str:
     }:
         return "stratified"
     raise ValueError(f"unknown branch allocation mode {value!r}")
+
+
+def _generate_sobol_design(
+    parameters: Mapping[str, Any],
+    fixed_values: Mapping[str, Any],
+    m: int,
+    rng_local: np.random.Generator,
+    group_defs: Mapping[str, Any],
+    group_param_sets: Mapping[str, list[str]],
+    group_matrices: Mapping[str, np.ndarray],
+    all_group_params: set[str],
+) -> list[dict[str, Any]]:
+    """Generate ``m`` Sobol-based scenarios for one branch/plan."""
+
+    params = dict(parameters)
+    fixed = dict(fixed_values or {})
+
+    independent_params = [name for name in params if name not in all_group_params]
+
+    # Ordered dimension list: group params (sorted groups) then independent params.
+    dim_names: list[tuple[str, str | None, str]] = []
+    for group_name in sorted(group_defs):
+        for pname in group_param_sets[group_name]:
+            dim_names.append(("group", str(group_name), pname))
+    for pname in sorted(independent_params):
+        dim_names.append(("indep", None, pname))
+
+    d = len(dim_names)
+
+    if m <= 0:
+        return []
+
+    if d > 0 and (m & (m - 1)) != 0:
+        warnings.warn(
+            "The balance properties of Sobol' points require n to be a "
+            "power of 2; returning the requested count without rounding",
+            UserWarning,
+            stacklevel=2,
+        )
+
+    unit = np.empty((m, d), dtype=float)
+    if d > 0:
+        sobol = scipy_qmc.Sobol(d=d, scramble=True, seed=rng_local)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            unit = np.asarray(sobol.random(m), dtype=float)
+
+    # Precompute Cholesky-like (eigendecomposition) factors for groups.
+    group_factors: dict[str, np.ndarray] = {}
+    for group_name in group_defs:
+        matrix = np.asarray(group_matrices[group_name], dtype=float)
+        w, V = np.linalg.eigh((matrix + matrix.T) / 2.0)
+        w = np.clip(w, 0.0, None)
+        group_factors[str(group_name)] = V * np.sqrt(w)
+
+    tiny = float(np.finfo(float).tiny)
+    one_minus_eps = 1.0 - float(np.finfo(float).eps)
+
+    def _clip_unit(u: float) -> float:
+        return float(min(max(u, tiny), one_minus_eps))
+
+    result: list[dict[str, Any]] = []
+    for i in range(m):
+        values: dict[str, Any] = dict(fixed)
+        # Group transforms.
+        for group_name in sorted(group_defs):
+            param_names = list(group_param_sets[group_name])
+            idxs = [
+                dim_names.index(("group", str(group_name), pname))
+                for pname in param_names
+            ]
+            if idxs:
+                u_group = unit[i, idxs].astype(float)
+            else:
+                u_group = np.asarray([], dtype=float)
+            if len(param_names) > 0:
+                wnorm = norm.ppf(np.clip(u_group, tiny, one_minus_eps))
+                z = group_factors[str(group_name)] @ np.atleast_1d(wnorm).astype(float)
+                u_new = norm.cdf(z)
+            else:
+                u_new = np.asarray([], dtype=float)
+            for k, pname in enumerate(param_names):
+                if pname in values:
+                    continue
+                param = params[pname]
+                u = _clip_unit(float(u_new[k]) if np.ndim(u_new) else float(u_new))
+                sampled = param.sample_from_unit(u)
+                if isinstance(sampled, np.generic):
+                    sampled = sampled.item()
+                elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
+                    sampled = sampled.item()
+                values[pname] = sampled
+        # Independent params.
+        for pname in sorted(independent_params):
+            if pname in values:
+                continue
+            idx = dim_names.index(("indep", None, pname))
+            if d > 0:
+                u = _clip_unit(float(unit[i, idx]))
+            else:
+                u = 0.5
+            param = params[pname]
+            sampled = param.sample_from_unit(u)
+            if isinstance(sampled, np.generic):
+                sampled = sampled.item()
+            elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
+                sampled = sampled.item()
+            values[pname] = sampled
+
+        for pname in params:
+            if pname not in values:
+                raise ValueError(f"parameter {pname!r} was not sampled")
+        result.append(values)
+
+    return result
