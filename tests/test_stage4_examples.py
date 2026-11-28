@@ -29,6 +29,8 @@ def test_independent_example_runs():
 def test_gaussian_copula_example_runs():
     result = _run("ex3_gaussian_copula.py")
     assert result.returncode == 0, result.stderr
+    assert "Generated 128 scenarios" in result.stdout
+    assert "Weight sum: 1.000000" in result.stdout
     assert "Observed sample correlation" in result.stdout
 
 

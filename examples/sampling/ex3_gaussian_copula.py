@@ -61,14 +61,18 @@ def main() -> None:
     )
     spec = _specification()
     plan = SamplingPlan(strategy=SamplingStrategy.MONTE_CARLO, seed=7)
-    n = 2000
+    n = 128
     scenarios = list(plan.generate(spec, n=n))
     xs = np.asarray([s.values["x"] for s in scenarios])
     ys = np.asarray([s.values["y"] for s in scenarios])
     rprint(f"Generated {len(scenarios)} scenarios")
-    rprint(f"Latent correlation (input): 0.80")
-    rprint(f"Observed sample correlation: {np.corrcoef(xs, ys)[0, 1]:.3f}")
+    rprint(f"Weight sum: {sum(s.weight for s in scenarios):.6f}")
+    rprint("Latent correlation (input): 0.80")
+    rprint(
+        f"Observed sample correlation: {np.corrcoef(xs, ys)[0, 1]:.3f} (illustrative)"
+    )
     rprint("Note: latent correlation is not an observed-correlation promise.")
+    rprint("Note: n is illustrative only; not a statistically adequate sample.")
 
 
 if __name__ == "__main__":
