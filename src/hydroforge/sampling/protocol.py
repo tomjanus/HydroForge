@@ -17,58 +17,25 @@ from .strategies import Scenario
 
 __all__ = [
     "StaticSamplingDesign",
-    "StaticSamplingDesignProtocol",
-    "StaticSampler",
-    "StaticSamplerProtocol",
-    "SamplingDesign",
-    "SamplingDesignProtocol",
-    "CustomSamplingDesign",
-    "CustomSampler",
-    "StaticDesign",
     "StaticSamplingPlan",
-    "CustomSamplingPlan",
-    "StaticDesignPlan",
-    "CustomDesignPlan",
     "consume_static_design",
-    "consume_sampling_design",
-    "run_static_design",
-    "run_sampling_design",
-    "execute_static_design",
-    "execute_sampling_design",
-    "collect_static_design",
-    "collect_sampling_design",
-    "materialize_static_design",
-    "materialize_sampling_design",
-    "sample_from_design",
-    "generate_from_design",
     "iter_static_design",
-    "iter_sampling_design",
     "validate_scenario",
     "validate_static_design_output",
-    "validate_sampling_design_output",
     "is_static_sampling_design",
 ]
 
 
 @runtime_checkable
 class StaticSamplingDesign(Protocol):
-    def generate(self, *args: Any, **kwargs: Any) -> Iterable[Scenario]:
-        """Yield n complete Scenario values."""
-
-
-StaticSamplingDesignProtocol = StaticSamplingDesign
-StaticSampler = StaticSamplingDesign
-StaticSamplerProtocol = StaticSamplingDesign
-SamplingDesign = StaticSamplingDesign
-SamplingDesignProtocol = StaticSamplingDesign
-CustomSamplingDesign = StaticSamplingDesign
-CustomSampler = StaticSamplingDesign
-StaticDesign = StaticSamplingDesign
-StaticSamplingProtocol = StaticSamplingDesign
-CustomSamplingProtocol = StaticSamplingDesign
-SamplingProtocol = StaticSamplingDesign
-StaticDesignProtocol = StaticSamplingDesign
-CustomDesignProtocol = StaticSamplingDesign
+    def generate(
+        self,
+        n: int,
+        *,
+        specification: Any = None,
+        parameters: Any = None,
+    ) -> Iterable[Scenario]:
+        """Yield ``n`` complete :class:`Scenario` values."""
 
 
 def is_static_sampling_design(obj: Any) -> bool:
@@ -154,6 +121,9 @@ def validate_scenario(
             raise ValueError(
                 "Scenario is missing parameter values: " + ", ".join(sorted(missing))
             )
+        extra = set(scenario.values.keys()) - expected
+        # Completeness of mapping is enforced via missing only; extra values
+        # are permitted to keep custom designs flexible.
     weight = scenario.weight
     try:
         weight_f = float(weight)
@@ -198,9 +168,6 @@ def validate_static_design_output(
     return collected
 
 
-validate_sampling_design_output = validate_static_design_output
-
-
 _N_NAMES = {
     "n",
     "count",
@@ -240,89 +207,55 @@ def _invoke_generate(design, n, *, specification=None, parameters=None):
         sig = inspect.signature(gen)
     except (TypeError, ValueError):
         sig = None
-    if sig is not None:
-        param_names = [
-            p.name
-            for p in sig.parameters.values()
-            if p.kind
-            in (
-                inspect.Parameter.POSITIONAL_ONLY,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                inspect.Parameter.KEYWORD_ONLY,
-            )
-        ]
-        n_param = next((nm for nm in param_names if nm.lower() in _N_NAMES), None)
-        spec_param = next((nm for nm in param_names if nm.lower() in _SPEC_NAMES), None)
-        param_param = next(
-            (nm for nm in param_names if nm.lower() in _PARAM_NAMES), None
+    if sig is None:
+        return gen(n)
+    param_names = [
+        p.name
+        for p in sig.parameters.values()
+        if p.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
         )
-        kwargs = {}
-        if n_param is not None:
-            kwargs[n_param] = n
-        if specification is not None and spec_param is not None:
-            kwargs[spec_param] = specification
-        if parameters is not None and param_param is not None:
-            kwargs[param_param] = parameters
-        if n_param is not None:
-            try:
-                return gen(**kwargs)
-            except TypeError:
-                pass
-        positional_params = [
-            p
-            for p in sig.parameters.values()
-            if p.kind
-            in (
-                inspect.Parameter.POSITIONAL_ONLY,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            )
-        ]
-        if positional_params:
-            args_list = []
-            for p in positional_params:
-                low = p.name.lower()
-                if low in _N_NAMES:
-                    args_list.append(n)
-                elif low in _SPEC_NAMES:
-                    args_list.append(specification)
-                elif low in _PARAM_NAMES:
-                    args_list.append(parameters)
-                else:
-                    args_list.append(None)
-            try:
-                return gen(*args_list)
-            except TypeError:
-                pass
-    for attempt in (
-        lambda: gen(n),
-        lambda: gen(n=n),
-        lambda: gen(count=n),
-        lambda: gen(num_samples=n),
-        lambda: gen(size=n),
-    ):
-        try:
-            return attempt()
-        except TypeError:
-            continue
-    if specification is not None:
-        for attempt in (
-            lambda: gen(specification, n),
-            lambda: gen(specification=specification, n=n),
-        ):
-            try:
-                return attempt()
-            except TypeError:
-                continue
-    if parameters is not None:
-        for attempt in (
-            lambda: gen(parameters, n),
-            lambda: gen(parameters=parameters, n=n),
-        ):
-            try:
-                return attempt()
-            except TypeError:
-                continue
-    return gen(n)
+    ]
+    n_param = next((nm for nm in param_names if nm.lower() in _N_NAMES), None)
+    spec_param = next((nm for nm in param_names if nm.lower() in _SPEC_NAMES), None)
+    param_param = next(
+        (nm for nm in param_names if nm.lower() in _PARAM_NAMES), None
+    )
+    kwargs = {}
+    if n_param is not None:
+        kwargs[n_param] = n
+    if specification is not None and spec_param is not None:
+        kwargs[spec_param] = specification
+    if parameters is not None and param_param is not None:
+        kwargs[param_param] = parameters
+    if kwargs:
+        return gen(**kwargs)
+    positional_params = [
+        p
+        for p in sig.parameters.values()
+        if p.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+    ]
+    if positional_params:
+        args_list = []
+        for p in positional_params:
+            low = p.name.lower()
+            if low in _N_NAMES:
+                args_list.append(n)
+            elif low in _SPEC_NAMES:
+                args_list.append(specification)
+            elif low in _PARAM_NAMES:
+                args_list.append(parameters)
+            else:
+                args_list.append(None)
+        return gen(*args_list)
+    return gen()
 
 
 @dataclass
@@ -331,7 +264,6 @@ class StaticSamplingPlan:
     parameters: Any = None
     expected_parameters: Any = None
     specification: Any = None
-    seed: int | None = None
     id_generator: Any = None
     options: dict[str, Any] | None = None
     metadata: dict[str, Any] | None = None
@@ -345,15 +277,8 @@ class StaticSamplingPlan:
             raise TypeError("design must implement the static sampling design protocol")
         if self.options is None:
             self.options = {}
-        if self.seed is not None and (
-            isinstance(self.seed, bool) or not isinstance(self.seed, int)
-        ):
-            try:
-                self.seed = int(self.seed)
-            except Exception as exc:
-                raise TypeError("seed must be an integer or None") from exc
-        if self.seed is not None and self.seed < 0:
-            raise ValueError("seed must be non-negative")
+        if self.id_generator is None:
+            self.id_generator = None
 
     def generate(
         self,
@@ -365,7 +290,7 @@ class StaticSamplingPlan:
         size=None,
         parameters=None,
         expected_parameters=None,
-        seed=None,
+        expected_parameter_names=None,
     ):
         if specification is None:
             specification = self.specification
@@ -381,6 +306,8 @@ class StaticSamplingPlan:
         if n <= 0:
             raise ValueError(f"Number of samples must be positive, got {n}")
         expected = expected_parameters
+        if expected is None:
+            expected = expected_parameter_names
         if expected is None:
             expected = parameters
         if expected is None:
@@ -416,12 +343,9 @@ class StaticSamplingPlan:
         return self.generate(*args, **kwargs)
 
 
-CustomSamplingPlan = StaticSamplingPlan
-StaticDesignPlan = StaticSamplingPlan
-CustomDesignPlan = StaticSamplingPlan
-
-
-def consume_static_design(design, *args, **kwargs):
+def _resolve_static_call(args, kwargs):
+    args = list(args)
+    kwargs = dict(kwargs)
     n = kwargs.pop("n", None)
     if n is None:
         n = kwargs.pop("count", None)
@@ -433,7 +357,7 @@ def consume_static_design(design, *args, **kwargs):
         for i, val in enumerate(list(args)):
             if isinstance(val, int) and not isinstance(val, bool):
                 n = val
-                args = args[:i] + args[i + 1 :]
+                args = args[:i] + args[i + 1:]
                 break
     if n is None and args:
         first = args[0]
@@ -447,7 +371,7 @@ def consume_static_design(design, *args, **kwargs):
         for i, val in enumerate(list(args)):
             if not (isinstance(val, int) and not isinstance(val, bool)):
                 specification = val
-                args = args[:i] + args[i + 1 :]
+                args = args[:i] + args[i + 1:]
                 break
         if specification is None and args:
             specification = args[0]
@@ -458,86 +382,45 @@ def consume_static_design(design, *args, **kwargs):
     expected_parameters = kwargs.pop("expected_parameters", None)
     if expected_parameters is None:
         expected_parameters = kwargs.pop("expected_parameter_names", None)
-    seed = kwargs.pop("seed", None)
+    options = kwargs.pop("options", {}) or {}
+    return int(n), specification, parameters, expected_parameters, options
+
+
+def consume_static_design(design, *args, **kwargs):
+    n, specification, parameters, expected_parameters, options = _resolve_static_call(
+        args, kwargs
+    )
     plan = StaticSamplingPlan(
         design=design,
         parameters=parameters,
         expected_parameters=expected_parameters,
         specification=specification,
-        seed=seed,
-        options=kwargs.pop("options", {}) or {},
+        options=options,
     )
     return list(
         plan.generate(
             specification=specification,
-            n=int(n),
+            n=n,
             parameters=parameters,
             expected_parameters=expected_parameters,
-            seed=seed,
         )
     )
 
 
-consume_sampling_design = consume_static_design
-run_static_design = consume_static_design
-run_sampling_design = consume_static_design
-execute_static_design = consume_static_design
-execute_sampling_design = consume_static_design
-collect_static_design = consume_static_design
-collect_sampling_design = consume_static_design
-materialize_static_design = consume_static_design
-materialize_sampling_design = consume_static_design
-sample_from_design = consume_static_design
-generate_from_design = consume_static_design
-consume_design = consume_static_design
-run_design = consume_static_design
-execute_design = consume_static_design
-collect_design = consume_static_design
-materialize_design = consume_static_design
-validate_design = validate_static_design_output
-validate_custom_design = validate_static_design_output
-
-
 def iter_static_design(design, *args, **kwargs):
-    n = kwargs.get(
-        "n", kwargs.get("count", kwargs.get("num_samples", kwargs.get("size")))
+    n, specification, parameters, expected_parameters, options = _resolve_static_call(
+        args, kwargs
     )
-    if (
-        n is None
-        and args
-        and isinstance(args[0], int)
-        and not isinstance(args[0], bool)
-    ):
-        n = args[0]
-    spec = kwargs.get("specification")
-    params = kwargs.get("parameters", kwargs.get("params"))
-    expected = kwargs.get("expected_parameters", kwargs.get("expected_parameter_names"))
-    seed = kwargs.get("seed")
     plan = StaticSamplingPlan(
         design=design,
-        parameters=params,
-        expected_parameters=expected,
-        specification=spec,
-        seed=seed,
-        options=kwargs.get("options", {}) or {},
+        parameters=parameters,
+        expected_parameters=expected_parameters,
+        specification=specification,
+        options=options,
     )
     return plan.generate(
-        specification=spec,
-        n=int(n),
-        parameters=params,
-        expected_parameters=expected,
-        seed=seed,
+        specification=specification,
+        n=n,
+        parameters=parameters,
+        expected_parameters=expected_parameters,
     )
-
-
-iter_sampling_design = iter_static_design
-
-DesignConsumer = StaticSamplingPlan
-StaticDesignConsumer = StaticSamplingPlan
-SamplingDesignConsumer = StaticSamplingPlan
-StaticDesignRunner = StaticSamplingPlan
-StaticDesignValidator = StaticSamplingPlan
-SamplingDesignRunner = StaticSamplingPlan
-SamplingDesignValidator = StaticSamplingPlan
-DesignRunner = StaticSamplingPlan
-DesignValidator = StaticSamplingPlan
