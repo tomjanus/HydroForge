@@ -315,3 +315,51 @@ def test_plan_generate_stored_spec():
 
 def test_is_static_sampling_design_false_for_plain():
     assert not is_static_sampling_design(42)
+
+
+def test_positional_only_signature():
+    class Design:
+        def generate(self, n, /):
+            for i in range(n):
+                yield _scenario(i, n)
+
+    design = Design()
+    scenarios = consume_static_design(design, n=3, expected_parameter_names=["x", "y"])
+    assert len(scenarios) == 3
+
+
+def test_numpy_integer_count():
+    import numpy as np
+
+    class Design:
+        def generate(self, n):
+            for i in range(n):
+                yield _scenario(i, n)
+
+    design = Design()
+    scenarios = consume_static_design(design, n=np.int64(3), expected_parameter_names=["x", "y"])
+    assert len(scenarios) == 3
+    gen = iter_static_design(design, np.int64(2), expected_parameter_names=["x", "y"])
+    assert len(list(gen)) == 2
+
+
+def test_unknown_args_signature():
+    class Design:
+        def generate(self, *args):
+            n = args[0]
+            for i in range(n):
+                yield _scenario(i, n)
+
+    design = Design()
+    scenarios = consume_static_design(design, n=2, expected_parameter_names=["x", "y"])
+    assert len(scenarios) == 2
+
+
+def test_ambiguous_signature_raises():
+    class Design:
+        def generate(self, a, b):
+            return []
+
+    design = Design()
+    with pytest.raises(ValueError):
+        consume_static_design(design, n=2, expected_parameter_names=["x", "y"])

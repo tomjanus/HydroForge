@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import operator
 from dataclasses import dataclass
 from typing import (
     Any,
@@ -121,9 +122,7 @@ def validate_scenario(
             raise ValueError(
                 "Scenario is missing parameter values: " + ", ".join(sorted(missing))
             )
-        extra = set(scenario.values.keys()) - expected
-        # Completeness of mapping is enforced via missing only; extra values
-        # are permitted to keep custom designs flexible.
+        # Extra values are permitted to keep custom designs flexible.
     weight = scenario.weight
     try:
         weight_f = float(weight)
@@ -196,6 +195,16 @@ _PARAM_NAMES = {
 }
 
 
+def _is_count_value(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    try:
+        operator.index(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 def _invoke_generate(design, n, *, specification=None, parameters=None):
     if hasattr(design, "generate") and callable(getattr(design, "generate")):
         gen = design.generate
@@ -209,53 +218,90 @@ def _invoke_generate(design, n, *, specification=None, parameters=None):
         sig = None
     if sig is None:
         return gen(n)
-    param_names = [
-        p.name
-        for p in sig.parameters.values()
-        if p.kind
+
+    params = list(sig.parameters.values())
+    has_recognized_count = any(
+        p.name.lower() in _N_NAMES
+        and p.kind
         in (
             inspect.Parameter.POSITIONAL_ONLY,
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             inspect.Parameter.KEYWORD_ONLY,
         )
-    ]
-    n_param = next((nm for nm in param_names if nm.lower() in _N_NAMES), None)
-    spec_param = next((nm for nm in param_names if nm.lower() in _SPEC_NAMES), None)
-    param_param = next(
-        (nm for nm in param_names if nm.lower() in _PARAM_NAMES), None
+        for p in params
     )
-    kwargs = {}
-    if n_param is not None:
-        kwargs[n_param] = n
-    if specification is not None and spec_param is not None:
-        kwargs[spec_param] = specification
-    if parameters is not None and param_param is not None:
-        kwargs[param_param] = parameters
-    if kwargs:
-        return gen(**kwargs)
-    positional_params = [
-        p
-        for p in sig.parameters.values()
-        if p.kind
-        in (
-            inspect.Parameter.POSITIONAL_ONLY,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    has_var_positional = any(
+        p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
+    )
+
+    # When no recognized count parameter exists, use a single safe positional
+    # fallback for signatures that can accept ``n`` positionally. Otherwise
+    # reject the ambiguous signature with an actionable error.
+    if not has_recognized_count:
+        positional_params = [
+            p
+            for p in params
+            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]
+        required_positional = sum(
+            1 for p in positional_params if p.default is inspect.Parameter.empty
         )
-    ]
-    if positional_params:
-        args_list = []
-        for p in positional_params:
-            low = p.name.lower()
-            if low in _N_NAMES:
-                args_list.append(n)
-            elif low in _SPEC_NAMES:
-                args_list.append(specification)
-            elif low in _PARAM_NAMES:
-                args_list.append(parameters)
-            else:
-                args_list.append(None)
-        return gen(*args_list)
-    return gen()
+        if has_var_positional or (positional_params and required_positional <= 1):
+            return gen(n)
+        raise ValueError(
+            "static design generate() must accept a sample count (a parameter "
+            "named one of: " + ", ".join(sorted(_N_NAMES)) + ") or a single positional/*args parameter"
+        )
+
+    positional_args: list[Any] = []
+    keyword_args: dict[str, Any] = {}
+    for p in params:
+        kind = p.kind
+        if kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+            continue
+        low = p.name.lower()
+        has_default = p.default is not inspect.Parameter.empty
+        if low in _N_NAMES:
+            value = n
+            recognized = True
+        elif low in _SPEC_NAMES:
+            value = specification
+            recognized = True
+        elif low in _PARAM_NAMES:
+            value = parameters
+            recognized = True
+        else:
+            recognized = False
+            value = None
+
+        if not recognized:
+            if has_default:
+                if kind == inspect.Parameter.POSITIONAL_ONLY:
+                    positional_args.append(p.default)
+                # Preserve defaults for keyword-capable parameters by omitting them.
+                continue
+            raise ValueError(
+                "static design generate() has unsupported parameter "
+                f"{p.name!r} without a default; use a recognized count, "
+                "specification, or parameters name"
+            )
+
+        # Preserve defaults when an optional recognized value is not supplied.
+        if low in _SPEC_NAMES and specification is None and has_default:
+            if kind == inspect.Parameter.POSITIONAL_ONLY:
+                positional_args.append(p.default)
+            continue
+        if low in _PARAM_NAMES and parameters is None and has_default:
+            if kind == inspect.Parameter.POSITIONAL_ONLY:
+                positional_args.append(p.default)
+            continue
+
+        if kind == inspect.Parameter.POSITIONAL_ONLY:
+            positional_args.append(value)
+        else:
+            keyword_args[p.name] = value
+
+    return gen(*positional_args, **keyword_args)
 
 
 @dataclass
@@ -355,13 +401,13 @@ def _resolve_static_call(args, kwargs):
         n = kwargs.pop("size", None)
     if n is None and args:
         for i, val in enumerate(list(args)):
-            if isinstance(val, int) and not isinstance(val, bool):
+            if _is_count_value(val):
                 n = val
                 args = args[:i] + args[i + 1:]
                 break
     if n is None and args:
         first = args[0]
-        if not (isinstance(first, int) and not isinstance(first, bool)):
+        if not _is_count_value(first):
             kwargs.setdefault("specification", first)
             args = args[1:]
     if n is None:
@@ -369,7 +415,7 @@ def _resolve_static_call(args, kwargs):
     specification = kwargs.pop("specification", None)
     if specification is None and args:
         for i, val in enumerate(list(args)):
-            if not (isinstance(val, int) and not isinstance(val, bool)):
+            if not _is_count_value(val):
                 specification = val
                 args = args[:i] + args[i + 1:]
                 break
