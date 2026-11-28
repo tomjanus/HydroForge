@@ -91,13 +91,41 @@ class DeterministicHashGenerator:
         return f"{self.prefix}-{digest[:self.hash_len]}"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Scenario:
     """One sampled realization of all parameters."""
 
     values: dict[str, Any]  # parameter name → sampled value
     id: str  # scenario id
     metadata: dict[str, Any] | None = field(default=None)
+    weight: float = field(default=1.0)
+
+    def __init__(
+        self,
+        values: dict[str, Any],
+        id: str,
+        metadata: dict[str, Any] | None = None,
+        weight: float | None = None,
+        design_weight: float | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if weight is None and design_weight is not None:
+            weight = design_weight
+        if weight is None:
+            weight = kwargs.pop("design_weight", None)
+        if weight is None:
+            weight = kwargs.pop("weight", 1.0)
+        if weight is None:
+            weight = 1.0
+        object.__setattr__(self, "values", values)
+        object.__setattr__(self, "id", id)
+        object.__setattr__(self, "metadata", metadata)
+        object.__setattr__(self, "weight", float(weight))
+
+    @property
+    def design_weight(self) -> float:
+        """Alias for :attr:`weight` (typed normalized design weight)."""
+        return self.weight
 
 
 # ================================================================
