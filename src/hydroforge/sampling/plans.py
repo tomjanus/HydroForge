@@ -170,8 +170,12 @@ class SamplingPlan:
     ) -> Generator[Scenario, None, None]:
         """Validate and generate scenarios.
 
-        Returns a list (materialised) so validation happens eagerly before any
-        scenario is consumed.  The returned object is iterable.
+        The method returns a lazy generator.
+        Validation is performed when iteration begins before the first scenario is yielded.
+        It does not return a materialized list.
+        The spec's public example wraps ``plan.generate(...)`` in ``list(...)``::
+
+            scenarios = list(plan.generate(specification, n=128))
         """
         # Resolve specification.
         if specification is None:
