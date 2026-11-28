@@ -121,6 +121,13 @@ class SamplingPlan:
         Scenario ID generator (instance or class).
     options
         Arbitrary design options recorded in provenance.
+    branch_allocation
+        Canonical branch allocation mode (``"iid"`` or ``"stratified"``).
+    branch_counts
+        Canonical per-branch counts for stratified allocation.
+    complete_mixture
+        Whether every positive-probability branch must receive a positive
+        allocation in stratified mode.
     """
 
     specification: Any = None
@@ -129,17 +136,7 @@ class SamplingPlan:
     id_generator: Any = None
     options: dict[str, Any] | None = None
     branch_allocation: Any = None
-    allocation: Any = None
-    allocation_mode: Any = None
-    branch_mode: Any = None
-    mode: Any = None
     branch_counts: Any = None
-    branch_n: Any = None
-    branch_ns: Any = None
-    allocations: Any = None
-    counts: Any = None
-    n_per_branch: Any = None
-    branch_sample_counts: Any = None
     complete_mixture: Any = None
 
     def __post_init__(self) -> None:
@@ -181,19 +178,8 @@ class SamplingPlan:
         size: int | None = None,
         seed: int | None = None,
         branch_allocation: Any = None,
-        allocation: Any = None,
-        allocation_mode: Any = None,
-        branch_mode: Any = None,
-        mode: Any = None,
         branch_counts: Any = None,
-        branch_n: Any = None,
-        branch_ns: Any = None,
-        allocations: Any = None,
-        counts: Any = None,
-        n_per_branch: Any = None,
-        branch_sample_counts: Any = None,
         complete_mixture: Any = None,
-        **kwargs: Any,
     ) -> Generator[Scenario, None, None]:
         """Validate and generate scenarios.
 
@@ -203,6 +189,15 @@ class SamplingPlan:
         The spec's public example wraps ``plan.generate(...)`` in ``list(...)``::
 
             scenarios = list(plan.generate(specification, n=128))
+
+        Canonical branch API (issue #74 review):
+
+        - ``branch_allocation``: ``"iid"`` or ``"stratified"``.
+        - ``branch_counts``: per-branch counts for stratified allocation.
+        - ``complete_mixture``: require positive-probability branches to have
+          positive allocation (default ``True``).
+
+        Unknown keyword arguments are rejected.
         """
         # Resolve specification.
         if specification is None:
@@ -373,99 +368,43 @@ class SamplingPlan:
             if abs(sum(branch_probs) - 1.0) > prob_tol:
                 raise ValueError("scenario branch probabilities must sum to 1")
 
-        # Resolve allocation mode.
+        # Resolve allocation mode (canonical only).
+        options = dict(self.options or {})
         mode_candidates = [
             branch_allocation,
-            allocation,
-            allocation_mode,
-            branch_mode,
-            mode,
-            getattr(self, "branch_allocation", None),
-            getattr(self, "allocation", None),
-            getattr(self, "allocation_mode", None),
-            getattr(self, "branch_mode", None),
-            getattr(self, "mode", None),
+            self.branch_allocation,
+            options.get("branch_allocation"),
         ]
-        options = dict(self.options or {})
-        mode_candidates.extend(
-            [
-                options.get("branch_allocation"),
-                options.get("allocation"),
-                options.get("allocation_mode"),
-                options.get("branch_mode"),
-                options.get("mode"),
-            ]
-        )
-        # kwargs aliases
-        for key in (
-            "branch_allocation",
-            "allocation",
-            "allocation_mode",
-            "branch_mode",
-            "mode",
-            "allocation_mode",
-        ):
-            if key in kwargs and kwargs.get(key) is not None:
-                mode_candidates.append(kwargs.get(key))
-
-        resolved_mode = None
+        resolved_mode: str | None = None
         for cand in mode_candidates:
             if cand is not None:
                 resolved_mode = _normalize_branch_allocation(cand)
                 break
 
-        # Resolve counts.
+        # Resolve counts (canonical only).
         count_candidates = [
             branch_counts,
-            branch_n,
-            branch_ns,
-            allocations,
-            counts,
-            n_per_branch,
-            branch_sample_counts,
-            getattr(self, "branch_counts", None),
-            getattr(self, "branch_n", None),
-            getattr(self, "allocations", None),
-            getattr(self, "counts", None),
-            getattr(self, "n_per_branch", None),
-            getattr(self, "branch_sample_counts", None),
+            self.branch_counts,
             options.get("branch_counts"),
-            options.get("allocations"),
-            options.get("counts"),
-            options.get("n_per_branch"),
-            options.get("branch_sample_counts"),
         ]
-        for key, value in kwargs.items():
-            low = key.lower()
-            if (
-                "count" in low
-                or "alloc" in low
-                or low in {"ns", "branch_n"}
-            ):
-                count_candidates.append(value)
-
         resolved_counts_raw = None
         for cand in count_candidates:
             if cand is not None:
                 resolved_counts_raw = cand
                 break
 
-        if resolved_counts_raw is not None:
-            if resolved_mode is None:
-                resolved_mode = "stratified"
+        if resolved_counts_raw is not None and resolved_mode is None:
+            resolved_mode = "stratified"
         if resolved_mode is None:
             resolved_mode = "iid"
 
-        # Resolve complete-mixture flag.
+        # Resolve complete-mixture flag (canonical only).
         cm_candidates = [
             complete_mixture,
-            getattr(self, "complete_mixture", None),
+            self.complete_mixture,
             options.get("complete_mixture"),
         ]
-        for key in kwargs:
-            if "complete" in key.lower() or "mixture" in key.lower():
-                cm_candidates.append(kwargs.get(key))
-        resolved_complete = None
+        resolved_complete: bool | None = None
         for cand in cm_candidates:
             if cand is not None:
                 resolved_complete = bool(cand)
@@ -568,6 +507,9 @@ class SamplingPlan:
         if resolved_mode == "stratified":
             n = n_total
 
+        n = int(cast(int, n))
+        n_total_int = int(n)
+
         # Pre-validate branch parameters/overrides.
         branch_parameters_map: dict[str, dict[str, Parameter]] = {}
         for bname, branch in branch_map.items():
@@ -590,10 +532,12 @@ class SamplingPlan:
         # Provenance.
         branch_prov_list = []
         for bname, branch in branch_map.items():
-            cnt = resolved_counts.get(bname, 0) if resolved_counts is not None else None
+            cnt_val = (
+                resolved_counts.get(bname, 0) if resolved_counts is not None else None
+            )
             p_branch = float(_branch_get(branch, "probability"))
-            if resolved_mode == "stratified" and cnt and cnt > 0:
-                bw = p_branch / cnt
+            if resolved_mode == "stratified" and cnt_val is not None and cnt_val > 0:
+                bw: float | None = p_branch / cnt_val
             elif resolved_mode == "iid":
                 bw = 1.0 / n if n else None
             else:
@@ -602,7 +546,7 @@ class SamplingPlan:
                 {
                     "name": bname,
                     "probability": p_branch,
-                    "count": cnt,
+                    "count": cnt_val,
                     "weight": bw,
                 }
             )
@@ -671,11 +615,12 @@ class SamplingPlan:
                 elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
                     sampled = sampled.item()
                 values[pname] = sampled
-            # ensure all params present
+            # ensure all params present; fail explicitly if any missing
             for pname in parameters:
                 if pname not in values:
-                    # fallback global? shouldn't happen
-                    values[pname] = parameters[pname].sample_from_unit(0.5)
+                    raise ValueError(
+                        f"parameter {pname!r} was not sampled for branch {bname!r}"
+                    )
             return values
 
         # No scenarios: original behavior.
@@ -710,12 +655,15 @@ class SamplingPlan:
                     elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
                         sampled = sampled.item()
                     values[pname] = sampled
+                for pname in parameters:
+                    if pname not in values:
+                        raise ValueError(f"parameter {pname!r} was not sampled")
                 scenario_id = self._make_id(values)
                 metadata = {
                     "effective_seed": effective_seed,
                     "sampler": "MonteCarloSamplingPlan",
                     "strategy": "monte_carlo",
-                    "provenance": provenance,
+                    "provenance": dict(provenance),
                 }
                 yield Scenario(
                     values=values,
@@ -725,14 +673,11 @@ class SamplingPlan:
                 )
             return
 
-        # Child seeds accumulator.
-        child_seeds: list[int] = []
-
+        # IID mode.
         if resolved_mode == "iid":
             probs_arr = np.asarray(branch_probs, dtype=float)
-            for i in range(n):
+            for i in range(n_total_int):
                 child_seed = int(rng.integers(0, 2**63 - 1))
-                child_seeds.append(child_seed)
                 child_rng = np.random.default_rng(child_seed)
                 branch_choice = str(rng.choice(branch_names, p=probs_arr))
                 branch = branch_map[branch_choice]
@@ -746,7 +691,6 @@ class SamplingPlan:
                     "seed": child_seed,
                     "branch": branch_choice,
                     "branch_id": branch_choice,
-                    "allocation_mode": resolved_mode,
                     "branch_name": branch_choice,
                     "scenario_branch": branch_choice,
                     "branch_allocation": resolved_mode,
@@ -755,7 +699,6 @@ class SamplingPlan:
                     "strategy": "monte_carlo",
                     "provenance": dict(provenance),
                 }
-                metadata["provenance"]["child_seeds"] = list(child_seeds)
                 yield Scenario(
                     values=values,
                     id=scenario_id,
@@ -765,15 +708,14 @@ class SamplingPlan:
         else:
             # stratified
             for bname in branch_names:
-                cnt = resolved_counts.get(bname, 0)
+                cnt = resolved_counts.get(bname, 0) if resolved_counts else 0
                 if cnt <= 0:
                     continue
                 branch = branch_map[bname]
                 p_branch = float(_branch_get(branch, "probability"))
-                w = p_branch / cnt
+                w = p_branch / cnt if cnt else 0.0
                 for j in range(cnt):
                     child_seed = int(rng.integers(0, 2**63 - 1))
-                    child_seeds.append(child_seed)
                     child_rng = np.random.default_rng(child_seed)
                     values = _sample_values(bname, branch, child_rng)
                     scenario_id = self._make_id(values)
@@ -781,7 +723,9 @@ class SamplingPlan:
                         "effective_seed": effective_seed,
                         "child_seed": child_seed,
                         "child_seeds": [child_seed],
+                        "seed": child_seed,
                         "branch": bname,
+                        "branch_id": bname,
                         "branch_name": bname,
                         "scenario_branch": bname,
                         "branch_allocation": resolved_mode,
@@ -790,7 +734,6 @@ class SamplingPlan:
                         "strategy": "monte_carlo",
                         "provenance": dict(provenance),
                     }
-                    metadata["provenance"]["child_seeds"] = list(child_seeds)
                     yield Scenario(
                         values=values,
                         id=scenario_id,
@@ -798,9 +741,8 @@ class SamplingPlan:
                         weight=w,
                     )
 
-        # update provenance child seeds (best-effort, already in metadata)
-        provenance["child_seeds"] = list(child_seeds)
         # no further yields
+
 
 # Alias for downstream naming convenience.
 MonteCarloSamplingPlan = SamplingPlan
