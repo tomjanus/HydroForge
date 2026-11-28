@@ -20,6 +20,7 @@ from .strategies import (
     ScenarioTreeNode,
     DeterministicHashGenerator,
 )
+from .plans import SamplingPlan, MonteCarloSamplingPlan
 from .utils import nearest_power_of_2
 
 __all__ = [
@@ -41,5 +42,7 @@ __all__ = [
     "NestedSamplingSpec",
     "ScenarioTreeNode",
     "DeterministicHashGenerator",
+    "SamplingPlan",
+    "MonteCarloSamplingPlan",
     "nearest_power_of_2",
 ]
