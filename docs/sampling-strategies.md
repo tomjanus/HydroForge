@@ -31,9 +31,11 @@ retain independent marginal behavior, and canonical saves use version 3.0.
 
 ## 2. Independent sampling designs
 
-HydroForge provides four built-in independent designs through
-`SamplingPlan`: Monte Carlo and scrambled Sobol. Latin Hypercube and Halton are
-available as direct sampler classes and through `MixedStrategySampler`.
+HydroForge provides four built-in independent designs: Monte Carlo, Latin
+Hypercube, scrambled Sobol, and Halton. `SamplingPlan` supports Monte Carlo and
+scrambled Sobol. Latin Hypercube and Halton are direct sampler APIs
+(`LatinHypercubeSampler` and `HaltonSampler`) and can also be used through
+`MixedStrategySampler`.
 
 ### Monte Carlo
 
@@ -96,7 +98,8 @@ to outperform Monte Carlo.
 of prime bases `[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]`.
 It supports up to 15 dimensions unless custom primes are supplied. The
 constructor accepts `seed` for composability, but the seed does not alter the
-deterministic sequence. Each unit value is transformed with
+deterministic sequence and `HaltonSampler` emits no `effective_seed` metadata.
+Each unit value is transformed with
 `Parameter.sample_from_unit(u)`.
 
 `skip_values` offsets the starting index. The sequence is deterministic and
@@ -277,8 +280,9 @@ and relevant dependency versions. A run started with `seed=None` records its
 effective entropy-derived seed for replay.
 
 Exact bitwise replay across dependency versions or platforms is not promised.
-Halton's seed does not alter its deterministic sequence, although the effective
-seed is still recorded.
+Halton's seed is accepted for composability but does not alter its deterministic
+sequence; `HaltonSampler` does not emit `effective_seed` metadata (its generated
+`Scenario.metadata` is `None`).
 
 ## 7. Objective-specific budget guidance
 

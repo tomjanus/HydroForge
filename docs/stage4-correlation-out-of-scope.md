@@ -1,17 +1,28 @@
-# Stage 4 out of scope: correlated uncertainty
+# Stage 4 scope: correlated uncertainty and scenario branches
 
 Stage 3 samples each uncertain parameter from its own marginal distribution.
-The scenario's parameter values are therefore independent unless a caller
-constructs a custom sampler outside the Stage 3 specification workflow.
+When a specification has no dependence section and no scenario section, the
+Stage 3 independent marginal behavior remains the default: parameters are
+sampled independently and scenarios are unconditioned.
 
-Stage 3 does **not** define or persist a correlation matrix, dependence
-structure, copula, multivariate distribution, conditional marginal, or
-correlation-aware sampler. A seed makes the selected sampler reproducible; it
-does not create or imply dependence between parameters.
+Stage 4 does not replace that default. It adds two optional capabilities on top
+of the independent Stage 3 workflow:
 
-Correlated and dependent uncertainty is deferred to Stage 4. That work should
-first specify the dependency representation and validation rules, then define
-supported sampling transformations and serialization, and finally add
-statistical tests for marginal preservation, target dependence, and replay.
-Until then, users should not interpret independent Stage 3 realizations as
-correlated or physically dependent parameter scenarios.
+- Gaussian-copula dependence, declared through a version 3.0 dependence
+  section. Parameters listed in a dependence group are sampled jointly through
+  a latent Gaussian correlation matrix while each specified marginal
+  distribution is preserved. Parameters outside any group, and separate groups,
+  remain independent conditional on the selected scenario.
+- Finite scenario branches, declared through a version 3.0 scenario section.
+  Each branch is an explicit alternative with a probability and may provide
+  deterministic values or conditional marginal overrides.
+
+A seed makes the selected sampler reproducible; it does not create or imply
+dependence between parameters. Versions 1.0 and 2.0 specifications continue to
+load, and documents without a dependence or scenario section retain independent
+marginal behavior. Canonical saves use version 3.0.
+
+Until a dependence or scenario section is declared, users should continue to
+interpret Stage 3 realizations as independent parameter scenarios. For the
+supported copula and scenario-branch behavior, see
+[sampling-strategies.md](sampling-strategies.md).
