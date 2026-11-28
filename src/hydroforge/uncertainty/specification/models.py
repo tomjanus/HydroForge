@@ -14,7 +14,7 @@ import types
 import typing
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Union
+from typing import Any, Mapping, Union
 
 import numpy as np
 import pydantic
@@ -1885,7 +1885,14 @@ class UncertaintySpecification(BaseModel):
         if raw_scenarios is not None:
             if isinstance(raw_scenarios, list):
                 for index, item in enumerate(raw_scenarios):
-                    scenario_list.append((str(index), item))
+                    name = None
+                    if isinstance(item, Mapping):
+                        name = item.get("name")
+                    else:
+                        name = getattr(item, "name", None)
+                    if not name:
+                        name = str(index)
+                    scenario_list.append((str(name), item))
             elif isinstance(raw_scenarios, dict):
                 for key, item in raw_scenarios.items():
                     scenario_list.append((str(key), item))
@@ -1898,7 +1905,17 @@ class UncertaintySpecification(BaseModel):
                 )
 
         branch_probs: list[float] = []
+        seen_branch_names: list[str] = []
         for spath_key, raw_branch in scenario_list:
+            if spath_key in seen_branch_names:
+                issues.append(
+                    SpecificationIssue(
+                        path=f"scenarios.{spath_key}",
+                        message=f"duplicate scenario branch name {spath_key!r}",
+                    )
+                )
+            else:
+                seen_branch_names.append(spath_key)
             spath = f"scenarios.{spath_key}"
             if not isinstance(raw_branch, dict):
                 issues.append(

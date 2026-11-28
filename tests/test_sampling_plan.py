@@ -224,13 +224,14 @@ def test_reject_unsupported_strategy():
         list(plan.generate(spec, n=4))
 
 
-def test_reject_scenario_branches():
+def test_scenario_branch_basic():
     doc = _continuous_spec_doc()
-    doc["scenarios"] = [{"probability": 1.0, "values": {"z": 1.0}}]
-    with pytest.raises(Exception):
-        spec = UncertaintySpecification.from_dict(doc)
-        plan = SamplingPlan(seed=1)
-        list(plan.generate(spec, n=4))
+    doc["scenarios"] = [{"name": "base", "probability": 1.0, "values": {"z": 1.0}}]
+    spec = UncertaintySpecification.from_dict(doc)
+    plan = SamplingPlan(seed=1)
+    scenarios = list(plan.generate(spec, n=4))
+    assert len(scenarios) == 4
+    assert all(s.values["z"] == 1.0 for s in scenarios)
 
 
 def test_reject_overlapping_groups():
