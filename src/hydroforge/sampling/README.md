@@ -9,6 +9,9 @@ sequences, hierarchical sampling, stratification, and scenario-tree generation.
 The class named `GibbsSampler` is a legacy independent-resampling implementation,
 not a Markov chain Monte Carlo sampler.
 
+For Stage 4 dependence, scenario branches, and objective-specific guidance, see
+[docs/sampling-strategies.md](../../../docs/sampling-strategies.md).
+
 ## Overview
 
 For a WDN model represented by
@@ -35,12 +38,12 @@ The appropriate sampling method depends on the structure of the uncertainty, the
 | ------------------- | ------------------------------- | ------------------------------------------------------ |
 | **Monte Carlo**     | General uncertainty propagation | Reliability and probabilistic simulation               |
 | **Latin Hypercube** | Stratified space filling        | Expensive models with limited sample budgets           |
-| **Sobol**           | Low-discrepancy sampling        | Sensitivity analysis and global exploration            |
+| **Sobol**           | Low-discrepancy sampling        | Space-filling designs and global exploration           |
 | **Halton**          | Low-discrepancy sampling        | Alternative QMC design, especially moderate dimensions |
 | **Conditional MC**  | Hierarchical dependencies       | Climate → temperature → demand                         |
 | **Nested MC**       | Multiple uncertainty levels     | Long-term scenarios + short-term variability           |
 | **Stratified**      | Domain-informed partitioning    | Distinct operating regimes                             |
-| **GibbsSampler**    | Independent marginal resampling | Not suitable for dependent variables                   |
+| **GibbsSampler**    | Legacy independent marginal resampling | Not an MCMC or conditional sampler; compatibility only |
 | **Scenario Tree**   | Sequential uncertainty          | Multi-stage stochastic optimisation                    |
 | **Mixed**           | Composite sampling              | Heterogeneous parameter groups                         |
 
@@ -78,14 +81,18 @@ All sampling strategies ultimately generate `Scenario` objects containing parame
 
 Direct stochastic samplers (`MonteCarloSampler`, `LatinHypercubeSampler`,
 `SobolSampler`, `GibbsSampler`, and stochastic `ScenarioTreeSampler` calls)
-accept an optional integer `seed`. Composite samplers
+accept an optional integer `seed`. `HaltonSampler` also accepts `seed` for
+composability, but its sequence is deterministic and it does not record
+`effective_seed` metadata. Composite samplers
 (`ConditionalMonteCarloSampler`, `NestedMonteCarloSampler`,
 `MixedStrategySampler`, and `StratifiedSampler`) also accept a root seed.
 Nested, mixed, and stratified strategies derive deterministic child seeds for
 their stochastic samplers. All use local NumPy generators and do not change
-NumPy's legacy global RNG state. If `seed` is omitted, the root sampler creates
-an entropy-derived seed and records it as `scenario.metadata["effective_seed"]`;
-pass that value to a new sampler with the same configuration to replay the run.
+NumPy's legacy global RNG state. If `seed` is omitted, stochastic samplers
+create an entropy-derived seed and record it as
+`scenario.metadata["effective_seed"]`; pass that value to a new sampler with the
+same configuration to replay the run. `HaltonSampler` does not emit this
+metadata.
 
 Seeding does not change the `Scenario.id` contract. Use
 `DeterministicHashGenerator` when deterministic IDs are required.
@@ -102,9 +109,6 @@ Seeding does not change the `Scenario.id` contract. Use
   implement an MCMC chain; `n_burn_in` and `n_thin` only discard draws.
 - Nested, mixed, and stratified samplers also record their derived child seeds
   in scenario metadata, making the root-to-child stream assignment auditable.
-
-These limitations are also tracked in
-[`spec/0002-code-review-remediation.md`](../../../spec/0002-code-review-remediation.md).
 
 ---
 
@@ -259,17 +263,19 @@ x_j^{(i)}
 F_j^{-1}(u_j^{(i)}).
 ```
 
-Sobol sequences were introduced by Sobol for multidimensional numerical integration and are now widely used in uncertainty and global sensitivity analysis.
+Sobol sequences were introduced by Sobol for multidimensional numerical integration and are now widely used in uncertainty quantification and as input designs for sensitivity analysis.
 
 ### Use cases
 
-* Global sensitivity analysis
-* Variance-based sensitivity analysis
-* Expensive simulation models
 * Space-filling experimental designs
-* Reproducible sampling
+* Expensive simulation models
+* Reproducible QMC designs for later external analysis
+* Designs consumed by external sensitivity-analysis workflows; HydroForge
+  does not compute sensitivity indices
 
-HydroForge exposes options related to sensitivity analysis, including `calc_second_order` and `skip_values`.
+HydroForge exposes `skip_values` for sequence offset. `calc_second_order=True`
+is rejected because Saltelli sensitivity designs are out of scope; sensitivity
+indices are not computed by HydroForge.
 
 ### Example
 
@@ -285,14 +291,20 @@ for scenario in sampler.generate(n=256):
 
 ### Sobol sampling and sensitivity analysis
 
-Sobol sequences are particularly useful when the generated samples are subsequently used for variance-based global sensitivity analysis. HydroForge integrates with `SALib` for this class of analysis. The SALib library provides implementations of established sensitivity-analysis methods and is described by Herman & Usher (2017).
+`SobolSampler` is a generic quasi-Monte Carlo design generator. It does not
+construct a Saltelli sensitivity design and does not compute sensitivity
+indices. Its samples may be used in later analysis, including variance-based
+sensitivity analysis, but that analysis is performed outside HydroForge. The
+generic Sobol design assumes independent inputs; classical Sobol attribution
+with dependent inputs requires a method whose estimand and dependence
+assumptions are appropriate.
 
 ### Advantages
 
 * Low-discrepancy coverage of the parameter space
 * Deterministic and reproducible
 * Effective for space-filling designs
-* Well suited to global sensitivity analysis
+* Useful as a generic QMC design; sensitivity attribution is performed externally
 * Can be extended incrementally using appropriate sequence construction
 
 ### Practical considerations
@@ -979,7 +991,7 @@ There is no universally optimal sampling strategy. Selection should be based on 
 | General uncertainty propagation              | Monte Carlo                |
 | Expensive model, limited simulations         | LHS                        |
 | Space-filling design                         | Sobol or LHS               |
-| Global sensitivity analysis                  | Sobol                      |
+| Input design for external sensitivity analysis | Sobol (generic QMC only; use a Saltelli design externally) |
 | Alternative QMC design                       | Halton                     |
 | Hierarchical parameter dependence            | Conditional sampling       |
 | Multiple uncertainty scales                  | Nested MC                  |
@@ -1008,8 +1020,8 @@ Start
 ├─ Important physical/operational regimes known?
 │      └─ Yes → Stratified
 │
-├─ Global sensitivity analysis?
-│      └─ Yes → Sobol
+├─ Need a Saltelli/sensitivity-specific design?
+│      └─ Yes → Use an external sensitivity library; HydroForge provides generic Sobol QMC only
 │
 ├─ Limited simulation budget?
 │      └─ Yes → LHS or Sobol

@@ -115,8 +115,10 @@ class SamplingPlan:
         Optional default specification consumed when ``generate`` is called
         without one.
     strategy
-        Built-in design strategy. Only ``SamplingStrategy.MONTE_CARLO`` is
-        supported by this ticket; other values fail clearly.
+        Built-in design strategy. ``SamplingStrategy.MONTE_CARLO`` and
+        ``SamplingStrategy.SOBOL`` are supported; other values fail clearly.
+        Monte Carlo uses independent marginal draws; Sobol uses a scrambled
+        quasi-Monte Carlo design.
     seed
         Requested seed. ``None`` derives an entropy-based effective seed.
     id_generator

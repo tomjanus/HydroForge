@@ -122,7 +122,7 @@ def main():
     # 4. Sobol Sequence Sampling
     rprint("\n[bold green]3. Sobol Sequence Sampling[/bold green]")
     rprint(
-        "Quasi-random low-discrepancy sequences - excellent for sensitivity analysis"
+        "Quasi-random low-discrepancy sequences - deterministic, space-filling designs"
     )
     sobol_sampler = SobolSampler(test_parameters, skip_values=nearest_power_of_2(100))
 
@@ -308,8 +308,8 @@ def main():
 [bold]Sobol Sequences:[/bold]
   ✓ Excellent space coverage
   ✓ Low discrepancy (quasi-random)
-  ✓ Preferred for sensitivity analysis
   ✓ Deterministic and reproducible
+  ✗ Generic QMC design, not a Saltelli sensitivity design
   
 [bold]Halton Sequences:[/bold]
   ✓ Good alternative to Sobol
@@ -333,11 +333,11 @@ def main():
   ✓ Domain knowledge incorporation
   ✓ Flexible stratum definitions
   
-[bold]Gibbs Sampling (MCMC):[/bold]
-  ✓ Handles complex dependencies
-  ✓ Only needs conditional distributions
-  ✗ Requires burn-in and thinning
-  ✗ Autocorrelation between samples
+[bold]GibbsSampler (legacy, not MCMC):[/bold]
+  ✓ Available for compatibility
+  ✗ Independent marginal resampling only
+  ✗ No conditional distributions or MCMC guarantees
+  ✗ Burn-in and thinning only discard draws
   
 [bold]Scenario Trees:[/bold]
   ✓ Natural for sequential decisions
