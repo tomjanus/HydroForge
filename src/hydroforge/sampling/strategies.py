@@ -1472,8 +1472,45 @@ class MixedStrategySampler(Sampler):
     - Use Monte Carlo for categorical parameters
     - Use LHS for discrete parameters
 
+    Parameters
+    ----------
+    groups
+        Sequence of :class:`ParameterGroup` objects defining the sampling
+        strategy for each disjoint subset of parameters.
+    id_generator
+        Scenario ID generator (instance or class).
+    seed
+        Optional root seed for reproducible child designs.
+    dependence_groups
+        Optional declaration of dependence groups used only to validate that
+        every declared group stays within a single child group.  Sampling
+        itself remains independent across child groups; the supplied groups
+        do not alter the generated values and no correlation is applied here.
+        Dependence belongs to :class:`~hydroforge.sampling.plans.SamplingPlan`
+        and the uncertainty specification, not to this sampler.
+
+        Accepted forms (documented and explicit):
+
+        * ``None`` (default): no dependence groups.
+        * A sequence of parameter-name strings, interpreted as one group
+          containing all of those parameters.
+        * A sequence of groups, where each group is either a sequence of
+          parameter-name strings (or ``Parameter`` objects) or a mapping
+          with a required ``"parameters"`` key whose value is such a
+          sequence.  Additional keys (for example ``"correlation"``) are
+          accepted and ignored.
+        * A mapping from a group name to a group definition in either of
+          the two group forms above.
+
+        Strings are never interpreted as iterables of characters, and
+        mappings without a ``"parameters"`` key are rejected.  Duplicate
+        members within a group, empty groups, and overlapping groups are
+        rejected.
+
     Attributes:
         groups: List of ParameterGroup objects defining sampling strategies
+        dependence_groups: Validated list of dependence groups (as frozensets
+            of parameter names).
 
     Child designs are joined row-by-row by position.  This composition
     provides no general whole-design, independence, or low-discrepancy
@@ -1486,35 +1523,8 @@ class MixedStrategySampler(Sampler):
         id_generator: IDGenerator | type[IDGenerator] | None = None,
         *,
         seed: int | None = None,
-        dependence_groups: Any = None,
-        dependence: Any = None,
-        dependence_group: Any = None,
-        dependent_groups: Any = None,
-        dependent_group: Any = None,
-        dependencies: Any = None,
-        dependency_groups: Any = None,
-        dependency_group: Any = None,
-        **kwargs: Any,
+        dependence_groups: Sequence[Any] | Mapping[Any, Any] | None = None,
     ):
-        # Collect any additional dependence-related keyword arguments.
-        dependence_values: list[Any] = [
-            dependence_groups,
-            dependence,
-            dependence_group,
-            dependent_groups,
-            dependent_group,
-            dependencies,
-            dependency_groups,
-            dependency_group,
-        ]
-        for key, value in kwargs.items():
-            if "depend" in key.lower() or "copula" in key.lower():
-                dependence_values.append(value)
-            else:
-                raise TypeError(
-                    f"unexpected keyword argument {key!r} for " f"MixedStrategySampler"
-                )
-
         # Collect all parameters from all groups
         all_parameters: list[Parameter] = []
         for group in groups:
@@ -1533,10 +1543,9 @@ class MixedStrategySampler(Sampler):
                 "derived from the root seed"
             )
 
-        self.dependence_groups = self._normalize_dependence_groups(*dependence_values)
+        self.dependence_groups = self._normalize_dependence_groups(dependence_groups)
         self._validate_mixed_configuration()
 
-        # Create sub-samplers for each group
         self.sub_samplers = []
         child_seeds = []
         for group in self.groups:
@@ -1553,86 +1562,160 @@ class MixedStrategySampler(Sampler):
         self.child_seeds = tuple(child_seeds)
 
     @staticmethod
-    def _parameter_name(parameter: Any) -> str:
-        if hasattr(parameter, "name"):
-            return str(parameter.name)
-        return str(parameter)
+    def _is_parameter_like(value: Any) -> bool:
+        return (
+            not isinstance(value, (str, bytes, Mapping, list, tuple, set, frozenset))
+            and hasattr(value, "name")
+        )
 
     @staticmethod
-    def _names_from_dependence_item(item: Any) -> list[str]:
-        if isinstance(item, (list, tuple, set, frozenset)):
-            if all(isinstance(element, str) for element in item):
-                return [str(element) for element in item]
-            names: list[str] = []
-            for element in item:
-                names.extend(MixedStrategySampler._names_from_dependence_item(element))
-            return names
-        if isinstance(item, Mapping):
-            for key in (
-                "parameters",
-                "params",
-                "members",
-                "names",
-                "parameter_names",
-            ):
-                if key in item:
-                    return MixedStrategySampler._names_from_dependence_item(item[key])
-            values = list(item.values())
-            if values and all(
-                isinstance(value, str)
-                or isinstance(value, Mapping)
-                or hasattr(value, "parameters")
-                or hasattr(value, "name")
-                for value in values
-            ):
-                names = []
-                for value in values:
-                    names.extend(
-                        MixedStrategySampler._names_from_dependence_item(value)
-                    )
-                if names:
-                    return names
-            return [str(key) for key in item.keys()]
-        if hasattr(item, "parameters"):
-            parameters = item.parameters
-            if isinstance(parameters, (list, tuple, set, frozenset)):
-                return [
-                    MixedStrategySampler._parameter_name(parameter)
-                    for parameter in parameters
-                ]
-            return MixedStrategySampler._names_from_dependence_item(parameters)
-        if hasattr(item, "name"):
-            return [str(item.name)]
-        return [str(item)]
+    def _parameter_name(parameter: Any) -> str:
+        if isinstance(parameter, str):
+            return parameter
+        if hasattr(parameter, "name"):
+            return str(parameter.name)
+        raise ValueError(f"invalid dependence group member: {parameter!r}")
 
-    def _normalize_dependence_groups(self, *values: Any) -> list[frozenset[str]]:
-        groups: list[frozenset[str]] = []
-        for value in values:
-            if value is None:
-                continue
-            if isinstance(value, Mapping):
-                for item in value.values():
-                    names = self._names_from_dependence_item(item)
-                    if names:
-                        groups.append(frozenset(names))
-            elif isinstance(value, (list, tuple, set, frozenset)):
-                if value and all(isinstance(element, str) for element in value):
-                    groups.append(frozenset(str(element) for element in value))
-                else:
-                    for item in value:
-                        names = self._names_from_dependence_item(item)
-                        if names:
-                            groups.append(frozenset(names))
+    def _member_names_from_collection(self, value: Any) -> list[str]:
+        """Extract a flat list of parameter names from a documented member collection."""
+        if isinstance(value, str):
+            raise ValueError(
+                "dependence group members must be provided as a sequence, "
+                "not a string"
+            )
+        if isinstance(value, Mapping):
+            raise ValueError(
+                "dependence group members must be a sequence of parameter "
+                "names, not a mapping"
+            )
+        if not isinstance(value, (list, tuple, set, frozenset)):
+            if self._is_parameter_like(value):
+                return [str(value.name)]
+            raise ValueError(
+                "dependence group members must be strings or Parameter objects"
+            )
+
+        names: list[str] = []
+        for element in value:
+            if isinstance(element, str):
+                if not element:
+                    raise ValueError("parameter names must be non-empty strings")
+                names.append(element)
+            elif self._is_parameter_like(element):
+                names.append(str(element.name))
+            elif isinstance(element, (list, tuple, set, frozenset)):
+                raise ValueError(
+                    "dependence group members must be parameter names, not "
+                    "nested collections"
+                )
             else:
-                names = self._names_from_dependence_item(value)
-                if names:
-                    groups.append(frozenset(names))
+                raise ValueError(
+                    "dependence group members must be strings or Parameter "
+                    f"objects, got {type(element)!r}"
+                )
+        if not names:
+            raise ValueError("dependence group must not be empty")
+        if len(names) != len(set(names)):
+            raise ValueError(
+                "duplicate parameter(s) in dependence group: "
+                + ", ".join(sorted({n for n in names if names.count(n) > 1}))
+            )
+        return names
 
-        unique: list[frozenset[str]] = []
+    def _normalize_one_dependence_group(
+        self, item: Any, group_name: str = "dependence group"
+    ) -> frozenset[str]:
+        """Normalize one documented dependence-group form into a frozenset."""
+        if isinstance(item, str):
+            raise ValueError(
+                f"{group_name}: dependence group must be a sequence or mapping, "
+                "not a string"
+            )
+        if isinstance(item, Mapping):
+            if "parameters" not in item:
+                raise ValueError(
+                    f"{group_name}: dependence group mapping must contain a "
+                    "'parameters' key"
+                )
+            names = self._member_names_from_collection(item["parameters"])
+            return frozenset(names)
+        if isinstance(item, (list, tuple, set, frozenset)):
+            # A top-level sequence of strings/parameters is a single group.
+            if item and all(
+                isinstance(element, str) or self._is_parameter_like(element)
+                for element in item
+            ):
+                names = self._member_names_from_collection(item)
+                return frozenset(names)
+            # Otherwise treat each element as a separate group? This helper is
+            # for one group only; nested collections are flattened above.
+            names = self._member_names_from_collection(item)
+            return frozenset(names)
+        if self._is_parameter_like(item):
+            return frozenset([str(item.name)])
+        raise ValueError(
+            f"{group_name}: dependence group must be a sequence or mapping, "
+            f"got {type(item)!r}"
+        )
+
+    def _normalize_dependence_groups(
+        self, value: Any
+    ) -> list[frozenset[str]]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            raise ValueError(
+                "dependence_groups must not be a string; pass a sequence of "
+                "parameter names or groups"
+            )
+        groups: list[frozenset[str]] = []
+
+        if isinstance(value, Mapping):
+            for name, item in value.items():
+                if not isinstance(name, str) or not name:
+                    raise ValueError(
+                        "dependence group names must be non-empty strings"
+                    )
+                groups.append(
+                    self._normalize_one_dependence_group(item, f"group {name!r}")
+                )
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            if value and all(
+                isinstance(element, str) or self._is_parameter_like(element)
+                for element in value
+            ):
+                groups.append(
+                    self._normalize_one_dependence_group(value, "dependence group")
+                )
+            else:
+                for index, item in enumerate(value):
+                    groups.append(
+                        self._normalize_one_dependence_group(
+                            item, f"group {index}"
+                        )
+                    )
+        else:
+            raise ValueError(
+                "dependence_groups must be None, a sequence, or a mapping, "
+                f"got {type(value)!r}"
+            )
+
+        # Validate non-empty and disjointness.
         for group in groups:
-            if group not in unique:
-                unique.append(group)
-        return unique
+            if not group:
+                raise ValueError("dependence group must not be empty")
+        seen: set[str] = set()
+        for group in groups:
+            overlap = seen & set(group)
+            if overlap:
+                raise ValueError(
+                    "overlapping parameter(s) across dependence groups: "
+                    + ", ".join(sorted(overlap))
+                    + " (dependence groups must be disjoint)"
+                )
+            seen |= set(group)
+
+        return groups
 
     def _child_parameter_names(self) -> list[list[str]]:
         return [
