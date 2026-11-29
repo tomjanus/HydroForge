@@ -118,12 +118,9 @@ class Uncertainty(ABC, Generic[T]):
         )
 
     def is_stochastic(self) -> bool:
-        for attr in ("distribution", "replacement_distribution", "flip_distribution"):
-            dist = getattr(self, attr, None)
-            if isinstance(dist, Distribution) and isinstance(
-                dist, DiracDeltaDistribution
-            ):
-                return False
+        dist = getattr(self, "distribution", None)
+        if isinstance(dist, Distribution) and isinstance(dist, DiracDeltaDistribution):
+            return False
         return True
 
 

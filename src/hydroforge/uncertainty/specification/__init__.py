@@ -15,15 +15,6 @@ from .models import (
     ParameterDefinition,
     SensorDefinition,
     UncertaintySpecification,
-    DependenceGroupDefinition,
-    DependenceGroup,
-    DependenceDefinition,
-    GaussianCopulaDependenceGroup,
-    ScenarioBranchDefinition,
-    ScenarioBranch,
-    ScenarioDefinition,
-    ConditionalScenarioDefinition,
-    ScenarioBranchSpec,
 )
 from .registry import lookup_sensor_type, resolve_sensor_type, sensor_type_names
 

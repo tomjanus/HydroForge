@@ -252,10 +252,14 @@ def test_validate_scenario_missing_metadata():
 
 def test_validate_static_design_output_count():
     scenarios = [_scenario(i, 2) for i in range(2)]
-    out = validate_static_design_output(scenarios, expected_parameter_names=["x", "y"], n=2)
+    out = validate_static_design_output(
+        scenarios, expected_parameter_names=["x", "y"], n=2
+    )
     assert len(out) == 2
     with pytest.raises(ValueError):
-        validate_static_design_output(scenarios, expected_parameter_names=["x", "y"], n=3)
+        validate_static_design_output(
+            scenarios, expected_parameter_names=["x", "y"], n=3
+        )
 
 
 def test_iter_static_design_lazy_and_values():
@@ -337,7 +341,9 @@ def test_numpy_integer_count():
                 yield _scenario(i, n)
 
     design = Design()
-    scenarios = consume_static_design(design, n=np.int64(3), expected_parameter_names=["x", "y"])
+    scenarios = consume_static_design(
+        design, n=np.int64(3), expected_parameter_names=["x", "y"]
+    )
     assert len(scenarios) == 3
     gen = iter_static_design(design, np.int64(2), expected_parameter_names=["x", "y"])
     assert len(list(gen)) == 2
