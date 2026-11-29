@@ -1,17 +1,22 @@
 """Shared helpers for latent Gaussian correlation matrices.
 
 This module is the single source of truth for the numerical rules applied to
-the latent correlation matrices used by the Gaussian copula.  Both the
-specification validation layer (``hydroforge.uncertainty.specification``) and
-the runtime sampling layer (``hydroforge.sampling``) must use these helpers so
-that acceptance tolerances and factorizations stay consistent.
+the latent correlation matrices used by the Gaussian copula.  The validation
+and tolerance helpers are shared by the specification validation layer
+(``hydroforge.uncertainty.specification``) and the runtime sampling layer
+(``hydroforge.sampling``), so acceptance tolerances stay consistent.
 
 The tolerance is dimension-scaled machine precision, as documented in the
 Stage 4 specification: for a ``d x d`` matrix it is on the order of
 ``100 * eps * d * max(1, ||R||_2)``.  Matrices with materially negative
 eigenvalues are rejected; only roundoff-scale negative eigenvalues (within
-the tolerance) are accepted, and they are handled by clipping in the shared
-factorization rather than by projecting the matrix itself.
+the tolerance) are accepted.
+
+The factorization helper (``latent_correlation_factor``) is used for Sobol
+transforms, where the latent Gaussian draw is constructed from a factor.
+Monte Carlo sampling retains NumPy's ``multivariate_normal`` with the
+validated covariance matrix and does not use this factorization, so the two
+paths are not claimed to be identical.
 """
 
 from __future__ import annotations
@@ -98,8 +103,9 @@ def latent_correlation_factor(matrix: Any) -> np.ndarray:
     The factor is derived from the eigendecomposition of the (symmetrized)
     matrix.  Roundoff-scale negative eigenvalues accepted by
     :func:`validate_latent_correlation` are clipped to zero before the square
-    root is taken, so the factorization is consistent between Monte Carlo and
-    Sobol sampling.  Materially invalid matrices are rejected by validation.
+    root is taken.  This factor is used for Sobol transforms; Monte Carlo
+    sampling retains NumPy's ``multivariate_normal`` and does not use it.
+    Materially invalid matrices are rejected by validation.
 
     Parameters
     ----------

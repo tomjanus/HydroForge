@@ -600,6 +600,7 @@ class SamplingPlan:
         branch_probs: list[float],
         resolved_mode: str,
         resolved_counts: dict[str, int] | None,
+        n_total: int | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         try:
             import hydroforge
@@ -621,9 +622,13 @@ class SamplingPlan:
             )
             p_branch = float(_branch_get(branch, "probability"))
             if resolved_mode == "stratified" and cnt_val is not None and cnt_val > 0:
+                # Per-realization weight within this branch: p(branch)/n(branch).
                 bw: float | None = p_branch / cnt_val
             elif resolved_mode == "iid":
-                bw = 1.0 / (sum(resolved_counts.values()) if resolved_counts else 1)
+                # IID draws are unstratified: every realization carries the
+                # same per-realization weight 1/N, regardless of branch.
+                n_iid = n_total if (n_total is not None and n_total > 0) else None
+                bw = 1.0 / n_iid if n_iid is not None else None
             else:
                 bw = None
             branch_prov_list.append(
@@ -712,6 +717,7 @@ class SamplingPlan:
             branch_probs,
             resolved_mode,
             resolved_counts,
+            n_total_int,
         )
 
         return _SamplingContext(

@@ -19,6 +19,7 @@ from hydroforge.uncertainty.distributions import (
     UniformDistribution,
 )
 from hydroforge.uncertainty.specification import (
+    SpecificationValidationError,
     UncertaintySpecification,
     load_specification,
     save_specification,
@@ -136,14 +137,38 @@ def test_group_member_dirac_override_rejected():
                 "parameters": {
                     "distribution": {
                         "type": "ContinuousDiracDelta",
-                        "parameters": {"location": 0.0},
+                        "parameters": {"value": 0.0},
                     }
                 },
             },
         }
     }
-    with pytest.raises(Exception):
+    with pytest.raises(SpecificationValidationError) as exc:
         UncertaintySpecification.from_dict(doc)
+    assert any(
+        e.path == "scenarios.low.overrides.x" and "dependence-group member" in e.message
+        for e in exc.value.errors
+    )
+
+
+def test_nongroup_dirac_override_accepted():
+    doc = _group_doc()
+    doc["scenarios"][0]["overrides"] = {
+        "z": {
+            "nominal_value": 0.0,
+            "uncertainty": {
+                "type": "Additive",
+                "parameters": {
+                    "distribution": {
+                        "type": "ContinuousDiracDelta",
+                        "parameters": {"value": 0.0},
+                    }
+                },
+            },
+        }
+    }
+    spec = UncertaintySpecification.from_dict(doc)
+    assert spec is not None
 
 
 def test_group_member_nonstochastic_override_rejected():
@@ -259,9 +284,9 @@ def test_mc_latent_correlation_five_se():
     xs = np.array([s.values["x"] for s in scenarios])
     ys = np.array([s.values["y"] for s in scenarios])
     r = np.corrcoef(xs, ys)[0, 1]
-    se = 1.0 / np.sqrt(n)
-    # loose: latent correlation 0.8; sample pearson for normal additive should be close
-    assert abs(r - 0.8) <= 5 * se * 3  # generous
+    # Fisher z standard error for a Pearson correlation.
+    se = 1.0 / np.sqrt(n - 3)
+    assert abs(np.arctanh(r) - np.arctanh(0.8)) <= 5 * se
 
 
 def test_conditional_override_vs_global_fallback_marginal():
@@ -388,3 +413,31 @@ def test_categorical_replacement_dirac_flip_stays_stochastic():
     plan = SamplingPlan(strategy="sobol", seed=5)
     scenarios = list(plan.generate(spec, n=64))
     assert len(scenarios) == 64
+
+
+def test_iid_provenance_branch_weights_per_realization():
+    doc = {
+        "schema_version": "3.0",
+        "parameters": {
+            "z": {
+                "nominal_value": 5.0,
+                "type": "NUMERICAL",
+                "uncertainty": {"type": "NoUncertainty"},
+            },
+        },
+        "scenarios": [
+            {"name": "low", "probability": 0.25, "values": {"z": 1.0}},
+            {"name": "high", "probability": 0.75, "values": {"z": 2.0}},
+        ],
+    }
+    spec = UncertaintySpecification.from_dict(doc)
+    plan = SamplingPlan(seed=1)
+    n = 8
+    scenarios = list(plan.generate(spec, n=n, branch_allocation="iid"))
+    assert len(scenarios) == n
+    prov = scenarios[0].metadata["provenance"]
+    branches = prov["branches"]
+    assert len(branches) == 2
+    weights = [b["weight"] for b in branches]
+    assert all(w == pytest.approx(1.0 / n) for w in weights)
+    assert sum(weights) == pytest.approx(2.0 / n)
