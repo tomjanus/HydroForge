@@ -452,6 +452,13 @@ class CategoricalReplacementUncertainty(Uncertainty[CatValue]):
     flip_distribution: Distribution[float]
     replacement_distribution: Distribution[CatScalar]
 
+    def is_stochastic(self) -> bool:
+        # The flip decision is drawn from a uniform random variate, so the
+        # model stays stochastic even when ``flip_distribution`` (and/or the
+        # replacement distribution) is a Dirac delta.  Prefer this explicit
+        # typed rule over the generic ``getattr``-based base implementation.
+        return True
+
     def apply(
         self,
         value: CatValue,

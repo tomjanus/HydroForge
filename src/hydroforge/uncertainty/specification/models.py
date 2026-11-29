@@ -1459,6 +1459,15 @@ def _uncertainty_is_nonstochastic_raw(uncertainty_raw: Any) -> bool:
             canonical_utype = utype
     if canonical_utype in ("No", "Bias", "NoUncertainty", "BiasUncertainty"):
         return True
+    # CategoricalReplacement is inherently stochastic because the flip
+    # decision uses a (Sobol/MC) random draw, even when the flip
+    # distribution is a Dirac delta.  Align with the runtime typed
+    # semantics in ``CategoricalReplacementUncertainty.is_stochastic``.
+    if canonical_utype in (
+        "CategoricalReplacement",
+        "CategoricalReplacementUncertainty",
+    ):
+        return False
     params_unc = uncertainty_raw.get("parameters")
     if isinstance(params_unc, dict):
         dist_raw = params_unc.get("distribution")
@@ -1622,13 +1631,20 @@ def _validate_dependence_section(
                 gpath, params, raw_parameters, raw_parameter_names, issues
             )
             group_param_map[group_name] = list(params)
-    # Overlap / disjointness checks.
+    _check_dependence_group_overlap(group_param_map, all_group_params, issues)
+    # empty group already handled.
+    return list(all_group_params)
+
+
+def _check_dependence_group_overlap(
+    group_param_map: dict[str, list[str]],
+    all_group_params: list[str],
+    issues: list[SpecificationIssue],
+) -> None:
+    """Append issues for parameters shared across dependence groups."""
     for gname, gparams in group_param_map.items():
         for pname in gparams:
             if pname in all_group_params:
-                for og, ogparams in group_param_map.items():
-                    if og != gname and pname in ogparams:
-                        break
                 issues.append(
                     SpecificationIssue(
                         path=f"dependence.{gname}.parameters",
@@ -1639,8 +1655,6 @@ def _validate_dependence_section(
                     )
                 )
             all_group_params.append(pname)
-    # empty group already handled.
-    return list(all_group_params)
 
 
 def _scenario_branch_list(
@@ -1816,50 +1830,19 @@ def _branch_overrides(
             )
             continue
         issues.extend(_validate_parameter_mapping(praw, f"{spath}.overrides.{pname}"))
-        if pname in group_members:
-            uncertainty_raw = (
-                praw.get("uncertainty") if isinstance(praw, dict) else None
-            )
-            non_stochastic = False
-            if uncertainty_raw is None:
-                non_stochastic = True
-            elif isinstance(uncertainty_raw, dict):
-                utype = uncertainty_raw.get("type")
-                canonical_utype = None
-                if isinstance(utype, str):
-                    from .registry import canonical_uncertainty_type_name
-
-                    canonical_utype = canonical_uncertainty_type_name(utype)
-                    if canonical_utype is None:
-                        canonical_utype = utype
-                if canonical_utype in (
-                    "No",
-                    "Bias",
-                    "NoUncertainty",
-                    "BiasUncertainty",
-                ):
-                    non_stochastic = True
-                dist_raw = None
-                params_unc = uncertainty_raw.get("parameters")
-                if isinstance(params_unc, dict):
-                    dist_raw = params_unc.get("distribution")
-                    if dist_raw is None:
-                        dist_raw = params_unc.get("replacement_distribution")
-                if isinstance(dist_raw, dict):
-                    dtype = dist_raw.get("type")
-                    if isinstance(dtype, str) and "DiracDelta" in dtype:
-                        non_stochastic = True
-            if non_stochastic:
-                issues.append(
-                    SpecificationIssue(
-                        path=f"{spath}.overrides.{pname}",
-                        message=(
-                            "scenario branch may not replace a "
-                            "dependence-group member with a "
-                            "constant/Dirac/non-stochastic marginal"
-                        ),
-                    )
+        if pname in group_members and _uncertainty_is_nonstochastic_raw(
+            praw.get("uncertainty") if isinstance(praw, dict) else None
+        ):
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.overrides.{pname}",
+                    message=(
+                        "scenario branch may not replace a "
+                        "dependence-group member with a "
+                        "constant/Dirac/non-stochastic marginal"
+                    ),
                 )
+            )
 
 
 def _validate_scenario_branch(

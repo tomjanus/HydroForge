@@ -76,16 +76,12 @@ def _validate_matrix(name: str, matrix: np.ndarray, d: int) -> None:
 class _SamplingContext:
     """Typed context shared by SamplingPlan scenario emitters."""
 
-    spec: Any
     parameters: dict[str, Any]
     group_defs: dict[str, Any]
     group_param_sets: dict[str, list[str]]
     group_matrices: dict[str, np.ndarray]
-    group_factors: dict[str, np.ndarray]
     all_group_params: list[str]
-    group_members: set[str]
     independent_params: list[str]
-    branches: list[tuple[str, Any]]
     branch_map: dict[str, Any]
     branch_names: list[str]
     branch_probs: list[float]
@@ -94,7 +90,6 @@ class _SamplingContext:
     is_sobol: bool
     sampler_name: str
     strategy_name: str
-    requested_seed: int | None
     effective_seed: int
     rng: np.random.Generator
     resolved_mode: str
@@ -104,13 +99,17 @@ class _SamplingContext:
     has_scenarios: bool
 
     def sample_values(
-        self, branch_name: str, branch: Any, rng_local: Any
+        self, branch_name: str | None, branch: Any, rng_local: Any
     ) -> dict[str, Any]:
-        bp = self.branch_parameters_map[branch_name]
+        if branch is None or branch_name is None:
+            bp = dict(self.parameters)
+            fixed: dict[str, Any] = {}
+        else:
+            bp = self.branch_parameters_map[branch_name]
+            fixed = _branch_get(branch, "values", {}) or {}
+            if fixed is None:
+                fixed = {}
         values: dict[str, Any] = {}
-        fixed = _branch_get(branch, "values", {}) or {}
-        if fixed is None:
-            fixed = {}
         for key, value in fixed.items():
             values[key] = value
         for group_name in sorted(self.group_defs):
@@ -271,7 +270,6 @@ class SamplingPlan:
         dict[str, Any],
         dict[str, list[str]],
         dict[str, np.ndarray],
-        dict[str, np.ndarray],
         list[str],
         set[str],
         list[str],
@@ -306,7 +304,6 @@ class SamplingPlan:
         all_group_params: list[str] = []
         group_param_sets: dict[str, list[str]] = {}
         group_matrices: dict[str, np.ndarray] = {}
-        group_factors: dict[str, np.ndarray] = {}
         for group_name, group_def in group_defs.items():
             param_names = list(group_def.parameters)
             if not param_names:
@@ -315,7 +312,6 @@ class SamplingPlan:
             _validate_matrix(str(group_name), matrix, len(param_names))
             group_param_sets[str(group_name)] = param_names
             group_matrices[str(group_name)] = matrix
-            group_factors[str(group_name)] = latent_correlation_factor(matrix)
             for pname in param_names:
                 if pname not in parameters:
                     raise SpecificationError(
@@ -346,7 +342,6 @@ class SamplingPlan:
             group_defs,
             group_param_sets,
             group_matrices,
-            group_factors,
             all_group_params,
             group_members,
             independent_params,
@@ -678,7 +673,6 @@ class SamplingPlan:
             group_defs,
             group_param_sets,
             group_matrices,
-            group_factors,
             all_group_params,
             group_members,
             independent_params,
@@ -721,16 +715,12 @@ class SamplingPlan:
         )
 
         return _SamplingContext(
-            spec=spec,
             parameters=parameters,
             group_defs=group_defs,
             group_param_sets=group_param_sets,
             group_matrices=group_matrices,
-            group_factors=group_factors,
             all_group_params=all_group_params,
-            group_members=group_members,
             independent_params=independent_params,
-            branches=branches,
             branch_map=branch_map,
             branch_names=branch_names,
             branch_probs=branch_probs,
@@ -739,7 +729,6 @@ class SamplingPlan:
             is_sobol=is_sobol,
             sampler_name=sampler_name,
             strategy_name=strategy_name,
-            requested_seed=requested_seed,
             effective_seed=effective_seed,
             rng=rng,
             resolved_mode=resolved_mode,
@@ -780,38 +769,7 @@ class SamplingPlan:
                     )
                 return
             for _ in range(ctx.n):
-                values = {}
-                for group_name in sorted(ctx.group_defs):
-                    param_names = ctx.group_param_sets[group_name]
-                    matrix = ctx.group_matrices[group_name]
-                    d = len(param_names)
-                    if d == 1:
-                        z = np.asarray([ctx.rng.standard_normal()], dtype=float)
-                    else:
-                        z = ctx.rng.multivariate_normal(mean=np.zeros(d), cov=matrix)
-                    z = np.atleast_1d(z).astype(float)
-                    for idx, pname in enumerate(param_names):
-                        u = float(norm.cdf(float(z[idx])))
-                        u = min(max(u, np.finfo(float).tiny), 1.0 - np.finfo(float).eps)
-                        param = ctx.parameters[pname]
-                        sampled = param.sample_from_unit(u)
-                        if isinstance(sampled, np.generic):
-                            sampled = sampled.item()
-                        elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
-                            sampled = sampled.item()
-                        values[pname] = sampled
-                for pname in sorted(ctx.independent_params):
-                    param = ctx.parameters[pname]
-                    u = float(ctx.rng.random())
-                    sampled = param.sample_from_unit(u)
-                    if isinstance(sampled, np.generic):
-                        sampled = sampled.item()
-                    elif isinstance(sampled, np.ndarray) and sampled.ndim == 0:
-                        sampled = sampled.item()
-                    values[pname] = sampled
-                for pname in ctx.parameters:
-                    if pname not in values:
-                        raise ValueError(f"parameter {pname!r} was not sampled")
+                values = ctx.sample_values(None, None, ctx.rng)
                 scenario_id = self._make_id(values)
                 metadata = {
                     "effective_seed": ctx.effective_seed,

@@ -12,7 +12,16 @@ from .exceptions import (
 )
 from .io import load_specification, save_specification
 from .models import (
+    ConditionalScenarioDefinition,
+    DependenceDefinition,
+    DependenceGroup,
+    DependenceGroupDefinition,
+    GaussianCopulaDependenceGroup,
     ParameterDefinition,
+    ScenarioBranch,
+    ScenarioBranchDefinition,
+    ScenarioBranchSpec,
+    ScenarioDefinition,
     SensorDefinition,
     UncertaintySpecification,
 )
@@ -22,6 +31,15 @@ __all__ = [
     "SensorDefinition",
     "ParameterDefinition",
     "UncertaintySpecification",
+    "DependenceGroupDefinition",
+    "DependenceGroup",
+    "DependenceDefinition",
+    "GaussianCopulaDependenceGroup",
+    "ScenarioBranchDefinition",
+    "ScenarioBranch",
+    "ScenarioDefinition",
+    "ConditionalScenarioDefinition",
+    "ScenarioBranchSpec",
     "SpecificationError",
     "SpecificationFormatError",
     "SpecificationIssue",
