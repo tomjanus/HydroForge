@@ -212,6 +212,11 @@ def test_mixed_strategy_preyield_rejection_via_generate():
 def test_mixed_strategy_rejects_nested_collection_form():
     with pytest.raises(ValueError):
         MixedStrategySampler(
-            [ParameterGroup([_make_parameter("x"), _make_parameter("y")], SamplingStrategy.MONTE_CARLO)],
+            [
+                ParameterGroup(
+                    [_make_parameter("x"), _make_parameter("y")],
+                    SamplingStrategy.MONTE_CARLO,
+                )
+            ],
             dependence_groups=[[["x", "y"]]],
         )

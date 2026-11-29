@@ -230,9 +230,7 @@ def _invoke_generate(design, n, *, specification=None, parameters=None):
         )
         for p in params
     )
-    has_var_positional = any(
-        p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
-    )
+    has_var_positional = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
 
     # When no recognized count parameter exists, use a single safe positional
     # fallback for signatures that can accept ``n`` positionally. Otherwise
@@ -241,7 +239,11 @@ def _invoke_generate(design, n, *, specification=None, parameters=None):
         positional_params = [
             p
             for p in params
-            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            if p.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
         ]
         required_positional = sum(
             1 for p in positional_params if p.default is inspect.Parameter.empty
@@ -250,7 +252,9 @@ def _invoke_generate(design, n, *, specification=None, parameters=None):
             return gen(n)
         raise ValueError(
             "static design generate() must accept a sample count (a parameter "
-            "named one of: " + ", ".join(sorted(_N_NAMES)) + ") or a single positional/*args parameter"
+            "named one of: "
+            + ", ".join(sorted(_N_NAMES))
+            + ") or a single positional/*args parameter"
         )
 
     positional_args: list[Any] = []
@@ -403,7 +407,7 @@ def _resolve_static_call(args, kwargs):
         for i, val in enumerate(list(args)):
             if _is_count_value(val):
                 n = val
-                args = args[:i] + args[i + 1:]
+                args = args[:i] + args[i + 1 :]
                 break
     if n is None and args:
         first = args[0]
@@ -417,7 +421,7 @@ def _resolve_static_call(args, kwargs):
         for i, val in enumerate(list(args)):
             if not _is_count_value(val):
                 specification = val
-                args = args[:i] + args[i + 1:]
+                args = args[:i] + args[i + 1 :]
                 break
         if specification is None and args:
             specification = args[0]

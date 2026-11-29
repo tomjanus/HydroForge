@@ -274,6 +274,9 @@ guarantee. Use `DeterministicHashGenerator` when stable IDs are required.
 - requested and effective seeds;
 - schema version, parameter names, and dependence group names;
 - branch allocation mode, branch names, probabilities, counts, and weights;
+  ``weight`` is the per-realization scenario weight for a branch
+  (stratified: ``probability / count``; IID: ``1 / N`` total realizations),
+  or ``null`` when a branch has no allocated realizations;
 - NumPy, SciPy, and HydroForge versions.
 
 Exact replay means the same ordered sampled values, weights, and provenance

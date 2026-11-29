@@ -6,7 +6,6 @@ import pytest
 from hydroforge.sampling import (
     DeterministicHashGenerator,
     GibbsSampler,
-    MonteCarloSampler,
 )
 from hydroforge.uncertainty import (
     AdditiveUncertainty,
@@ -92,8 +91,7 @@ def test_gibbs_sampler_seeded_independent_draws_are_reproducible():
     ]
     assert [scenario.id for scenario in first] == [scenario.id for scenario in second]
     assert all(
-        scenario.metadata is not None
-        and scenario.metadata["effective_seed"] == 23
+        scenario.metadata is not None and scenario.metadata["effective_seed"] == 23
         for scenario in first
     )
 
