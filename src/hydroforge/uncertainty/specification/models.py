@@ -1425,7 +1425,7 @@ def _validate_group_matrix(
             )
         )
         return
-    if arr.ndim != 2 or arr.shape != (d, d):
+    if arr.ndim != 2 or arr.size != d * d:
         issues.append(
             SpecificationIssue(
                 path=f"{gpath}.{matrix_key}",
