@@ -151,7 +151,8 @@ for scenario in sampler.generate(100):
 The sampling package also exports `SobolSampler`, `HaltonSampler`,
 `StratifiedSampler`, `ConditionalMonteCarloSampler`,
 `NestedMonteCarloSampler`, `ScenarioTreeSampler`, `MixedStrategySampler`,
-`GibbsSampler` (a legacy independent marginal resampler, not MCMC), and
+`GibbsSampler` (deprecated legacy independent marginal resampler, not MCMC;
+not removed in Stage 4), and
 supporting specification types. See
 [`src/hydroforge/sampling/README.md`](src/hydroforge/sampling/README.md) for the
 statistical assumptions and current limitations.

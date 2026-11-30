@@ -20,6 +20,16 @@ from .strategies import (
     ScenarioTreeNode,
     DeterministicHashGenerator,
 )
+from .plans import SamplingPlan, MonteCarloSamplingPlan
+from .protocol import (
+    StaticSamplingDesign,
+    StaticSamplingPlan,
+    consume_static_design,
+    iter_static_design,
+    validate_scenario,
+    validate_static_design_output,
+    is_static_sampling_design,
+)
 from .utils import nearest_power_of_2
 
 __all__ = [
@@ -41,5 +51,14 @@ __all__ = [
     "NestedSamplingSpec",
     "ScenarioTreeNode",
     "DeterministicHashGenerator",
+    "SamplingPlan",
+    "MonteCarloSamplingPlan",
     "nearest_power_of_2",
+    "StaticSamplingDesign",
+    "StaticSamplingPlan",
+    "consume_static_design",
+    "iter_static_design",
+    "validate_scenario",
+    "validate_static_design_output",
+    "is_static_sampling_design",
 ]

@@ -33,6 +33,7 @@ from hydroforge.uncertainty import (
     NormalDistribution,
     Parameter,
     ParameterType,
+    UniformDistribution,
 )
 
 
@@ -512,3 +513,80 @@ def test_mixed_domain_sampling_is_deterministic_and_domain_valid(sampler_class):
         assert not isinstance(values["count"], (bool, np.bool_))
         assert values["material"] in ("PVC", "Steel")
         assert values["status"] in ("OPEN", "CLOSED")
+
+
+def _make_uniform_unit_parameter(name: str = "u") -> Parameter:
+    """Parameter whose sampled value equals the Sobol unit value."""
+    return Parameter(
+        name=name,
+        nominal_value=0.0,
+        uncertainty=AdditiveUncertainty(UniformDistribution(0.0, 1.0)),
+    )
+
+
+def test_sobol_generates_exact_requested_count_for_non_power_of_two():
+    parameters = [_make_uniform_unit_parameter()]
+    for n in (1, 5, 7, 13):
+        scenarios = list(SobolSampler(parameters, seed=19).generate(n))
+        assert len(scenarios) == n
+
+
+def test_sobol_seeded_replay_exact_count():
+    parameters = [_make_uniform_unit_parameter()]
+    first = list(
+        SobolSampler(
+            parameters, id_generator=DeterministicHashGenerator, seed=23
+        ).generate(11)
+    )
+    second = list(
+        SobolSampler(
+            parameters, id_generator=DeterministicHashGenerator, seed=23
+        ).generate(11)
+    )
+
+    assert [scenario.values for scenario in first] == [
+        scenario.values for scenario in second
+    ]
+    assert [scenario.id for scenario in first] == [scenario.id for scenario in second]
+
+
+def test_sobol_unit_cube_balance_for_power_of_two():
+    parameter = _make_uniform_unit_parameter()
+    scenarios = list(SobolSampler([parameter], seed=31).generate(8))
+    values = np.asarray([scenario.values[parameter.name] for scenario in scenarios])
+
+    bins = np.floor(values * 8).astype(int)
+    assert sorted(bins.tolist()) == list(range(8))
+
+
+def test_sobol_transforms_values_through_parameter_marginals():
+    parameter = _make_parameter()
+    scenarios = list(SobolSampler([parameter], seed=37).generate(8))
+
+    assert len(scenarios) == 8
+    for scenario in scenarios:
+        assert isinstance(
+            scenario.values[parameter.name], (int, float, np.integer, np.floating)
+        )
+
+
+def test_sobol_rejects_calc_second_order_true():
+    with pytest.raises(ValueError, match="calc_second_order"):
+        SobolSampler([_make_parameter()], calc_second_order=True, seed=1)
+
+
+def test_sobol_warns_for_skip_values_offset():
+    sampler = SobolSampler([_make_parameter()], skip_values=4, seed=1)
+    with pytest.warns(UserWarning, match="skip_values"):
+        list(sampler.generate(8))
+
+
+def test_sobol_warns_for_non_power_of_two_count():
+    sampler = SobolSampler([_make_parameter()], seed=1)
+    with pytest.warns(UserWarning, match="power of 2"):
+        list(sampler.generate(5))
+
+
+def test_sobol_deprecated_calc_second_order_warns():
+    with pytest.warns(DeprecationWarning, match="calc_second_order"):
+        SobolSampler([_make_parameter()], calc_second_order=False, seed=1)

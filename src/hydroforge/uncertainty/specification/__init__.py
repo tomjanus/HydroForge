@@ -11,13 +11,35 @@ from .exceptions import (
     SpecificationValidationError,
 )
 from .io import load_specification, save_specification
-from .models import ParameterDefinition, SensorDefinition, UncertaintySpecification
+from .models import (
+    ConditionalScenarioDefinition,
+    DependenceDefinition,
+    DependenceGroup,
+    DependenceGroupDefinition,
+    GaussianCopulaDependenceGroup,
+    ParameterDefinition,
+    ScenarioBranch,
+    ScenarioBranchDefinition,
+    ScenarioBranchSpec,
+    ScenarioDefinition,
+    SensorDefinition,
+    UncertaintySpecification,
+)
 from .registry import lookup_sensor_type, resolve_sensor_type, sensor_type_names
 
 __all__ = [
     "SensorDefinition",
     "ParameterDefinition",
     "UncertaintySpecification",
+    "DependenceGroupDefinition",
+    "DependenceGroup",
+    "DependenceDefinition",
+    "GaussianCopulaDependenceGroup",
+    "ScenarioBranchDefinition",
+    "ScenarioBranch",
+    "ScenarioDefinition",
+    "ConditionalScenarioDefinition",
+    "ScenarioBranchSpec",
     "SpecificationError",
     "SpecificationFormatError",
     "SpecificationIssue",

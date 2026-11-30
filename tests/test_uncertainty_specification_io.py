@@ -114,7 +114,7 @@ def test_canonical_example_loads():
 
     spec = load_specification(example)
 
-    assert spec.schema_version == "2.0"
+    assert spec.schema_version == "3.0"
     assert set(spec.sensors) == {"pressure_sensor", "flow_sensor"}
 
 

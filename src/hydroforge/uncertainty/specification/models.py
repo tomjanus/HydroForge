@@ -14,7 +14,7 @@ import types
 import typing
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Union
+from typing import Any, Mapping, Union
 
 import numpy as np
 import pydantic
@@ -29,6 +29,7 @@ from pydantic import (
 
 from hydroforge.measurements import CompositeSensor, Sensor
 from hydroforge.uncertainty.distributions import Distribution
+from hydroforge.uncertainty.correlation import validate_latent_correlation
 from hydroforge.uncertainty.parameters import (
     Parameter,
     ParameterType,
@@ -58,7 +59,7 @@ from .registry import (
     uncertainty_type_names,
 )
 
-SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({"1.0", "2.0"})
+SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({"1.0", "2.0", "3.0"})
 
 # Constructor fields that hold internal state rather than user configuration.
 _NON_SPEC_PARAMETER_FIELDS: frozenset[str] = frozenset({"_rng", "current_offset"})
@@ -88,7 +89,15 @@ _PARAMETER_TYPE_NAMES: frozenset[str] = frozenset(
 # Stage 2 parameter definitions (see ADR-0002); ``model`` remains a reserved,
 # verbatim pass-through section interpreted by scenario generation, not here.
 _SPECIFICATION_KEYS: frozenset[str] = frozenset(
-    {"schema_version", "sensors", "measurements", "model", "parameters"}
+    {
+        "schema_version",
+        "sensors",
+        "measurements",
+        "model",
+        "parameters",
+        "dependence",
+        "scenarios",
+    }
 )
 
 
@@ -595,7 +604,7 @@ def _definition_fields(cls: type) -> dict[str, _DefinitionField]:
         hints = typing.get_type_hints(cls)
     except Exception:  # pragma: no cover - defensive for unusual annotations
         hints = {}
-    result: dict[str, _DefinitionField] = {}
+    definition_fields: dict[str, _DefinitionField] = {}
     for field in dataclasses.fields(cls):
         if (
             not field.init
@@ -615,14 +624,14 @@ def _definition_fields(cls: type) -> dict[str, _DefinitionField]:
         else:
             kind = "scalar"
         doc_name = _GENERATOR_SEED_FIELD if kind == "generator" else field.name
-        result[field.name] = _DefinitionField(
+        definition_fields[field.name] = _DefinitionField(
             name=field.name,
             doc_name=doc_name,
             kind=kind,
             annotation=annotation,
             required=required,
         )
-    return result
+    return definition_fields
 
 
 def _validate_definition_body(
@@ -853,7 +862,6 @@ def _validate_parameter_mapping(raw: Any, path: str) -> list[SpecificationIssue]
         return [
             SpecificationIssue(path=path, message="expected a parameter definition")
         ]
-
     issues: list[SpecificationIssue] = []
     for key in raw:
         if key not in _PARAMETER_DEFINITION_KEYS:
@@ -865,7 +873,6 @@ def _validate_parameter_mapping(raw: Any, path: str) -> list[SpecificationIssue]
                     ),
                 )
             )
-
     if "nominal_value" not in raw:
         issues.append(
             SpecificationIssue(
@@ -891,7 +898,6 @@ def _validate_parameter_mapping(raw: Any, path: str) -> list[SpecificationIssue]
                     ),
                 )
             )
-
     type_name = raw.get("type")
     if type_name is not None and (
         not isinstance(type_name, str) or type_name not in _PARAMETER_TYPE_NAMES
@@ -905,7 +911,6 @@ def _validate_parameter_mapping(raw: Any, path: str) -> list[SpecificationIssue]
                 ),
             )
         )
-
     infer = raw.get("infer_type_from_data")
     if infer is not None and not isinstance(infer, bool):
         issues.append(
@@ -913,7 +918,6 @@ def _validate_parameter_mapping(raw: Any, path: str) -> list[SpecificationIssue]
                 path=_join(path, "infer_type_from_data"), message="expected a boolean"
             )
         )
-
     metadata = raw.get("metadata")
     if metadata is not None and not isinstance(metadata, dict):
         issues.append(
@@ -921,13 +925,11 @@ def _validate_parameter_mapping(raw: Any, path: str) -> list[SpecificationIssue]
                 path=_join(path, "metadata"), message="expected a mapping"
             )
         )
-
     uncertainty = raw.get("uncertainty")
     if uncertainty is not None:
         issues.extend(
             _validate_uncertainty_mapping(uncertainty, _join(path, "uncertainty"))
         )
-
     type_name = raw.get("type")
     if (
         isinstance(type_name, str)
@@ -1186,6 +1188,776 @@ class ParameterDefinition(BaseModel):
         return self.model_dump(exclude_none=True)
 
 
+# ---------------------------------------------------------------------------
+# Stage 4 dependence and scenario definitions (issue #72)
+# ---------------------------------------------------------------------------
+
+
+class DependenceGroupDefinition(BaseModel):
+    """A named Gaussian-copula dependence group.
+
+    The group lists parameter names that are sampled jointly through a
+    latent normal correlation matrix.  The matrix is a *latent* correlation:
+    it is not promised to equal the observed Pearson or rank correlation
+    after marginal transforms.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    parameters: list[str]
+    name: str | None = None
+    type: str | None = None
+    correlation: list[list[float]] = Field(
+        validation_alias=AliasChoices(
+            "correlation",
+            "matrix",
+            "correlation_matrix",
+            "latent_correlation",
+            "latent_correlation_matrix",
+            "R",
+            "r",
+        )
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce(cls, document: Any) -> Any:
+        if isinstance(document, dict):
+            document = dict(document)
+        return document
+
+    @model_validator(mode="after")
+    def _validate_group(self) -> "DependenceGroupDefinition":
+        if not isinstance(self.parameters, list) or not self.parameters:
+            raise ValueError("dependence group parameters must be a non-empty list")
+        if any(not isinstance(item, str) or not item for item in self.parameters):
+            raise ValueError("dependence group parameters must be non-empty strings")
+        if len(set(self.parameters)) != len(self.parameters):
+            raise ValueError("dependence group parameters must be unique")
+        if not isinstance(self.correlation, list) or not self.correlation:
+            raise ValueError("correlation matrix must be a non-empty square matrix")
+        d = len(self.parameters)
+        if len(self.correlation) != d:
+            raise ValueError(
+                f"correlation matrix must have {d} rows, got {len(self.correlation)}"
+            )
+        matrix: list[list[float]] = []
+        for row in self.correlation:
+            if not isinstance(row, (list, tuple)) or len(row) != d:
+                raise ValueError(f"correlation matrix must be {d}x{d}, got ragged rows")
+            converted: list[float] = []
+            for value in row:
+                if isinstance(value, bool) or not isinstance(
+                    value, (int, float, np.integer, np.floating)
+                ):
+                    raise ValueError("correlation entries must be numbers")
+                number = float(value)
+                if not np.isfinite(number):
+                    raise ValueError("correlation entries must be finite")
+                converted.append(number)
+            matrix.append(converted)
+
+        arr = np.asarray(matrix, dtype=float)
+        validate_latent_correlation(arr)
+
+        self.correlation = matrix
+        return self
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump(exclude_none=True)
+
+
+# Aliases for compatibility with alternate naming.
+DependenceGroup = DependenceGroupDefinition
+DependenceDefinition = DependenceGroupDefinition
+GaussianCopulaDependenceGroup = DependenceGroupDefinition
+
+
+class ScenarioBranchDefinition(BaseModel):
+    """A finite conditional scenario branch.
+
+    A branch carries an explicit probability and may fix deterministic
+    parameter values and/or override parameter marginals.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    probability: float = Field(
+        validation_alias=AliasChoices("probability", "prob", "p")
+    )
+    name: str | None = None
+    values: dict[str, Any] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices(
+            "values", "value", "fixed_values", "fixed", "deterministic"
+        ),
+    )
+    overrides: dict[str, ParameterDefinition] | None = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices(
+            "overrides",
+            "override",
+            "marginals",
+            "marginal_overrides",
+            "parameters",
+            "conditional",
+            "conditional_marginals",
+            "conditional_overrides",
+        ),
+    )
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("probability", mode="before")
+    @classmethod
+    def _coerce_probability(cls, value: Any) -> Any:
+        if isinstance(value, (np.integer, np.floating)):
+            return float(value)
+        return value
+
+    @model_validator(mode="after")
+    def _validate_branch(self) -> "ScenarioBranchDefinition":
+        if isinstance(self.probability, bool) or not isinstance(
+            self.probability, (int, float, np.integer, np.floating)
+        ):
+            raise ValueError("probability must be a number")
+        probability = float(self.probability)
+        if not np.isfinite(probability):
+            raise ValueError("probability must be finite")
+        if probability < 0.0 or probability > 1.0:
+            raise ValueError("probability must lie in [0, 1]")
+        self.probability = probability
+        if self.overrides is None:
+            self.overrides = {}
+        if self.values is None:
+            self.values = {}
+        if self.metadata is None:
+            self.metadata = {}
+        return self
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump(exclude_none=True)
+
+
+ScenarioBranch = ScenarioBranchDefinition
+ScenarioDefinition = ScenarioBranchDefinition
+ConditionalScenarioDefinition = ScenarioBranchDefinition
+ScenarioBranchSpec = ScenarioBranchDefinition
+
+
+def _dependence_group_items(
+    raw_dependence: Any, issues: list[SpecificationIssue]
+) -> list[tuple[Any, Any]]:
+    if raw_dependence is None:
+        return []
+    if isinstance(raw_dependence, dict):
+        return list(raw_dependence.items())
+    if isinstance(raw_dependence, list):
+        group_items = []
+        for index, item in enumerate(raw_dependence):
+            if isinstance(item, dict) and "name" in item:
+                group_items.append((str(item.get("name")), item))
+            else:
+                group_items.append((f"group_{index}", item))
+        return group_items
+    issues.append(
+        SpecificationIssue(
+            path="dependence",
+            message="expected a mapping or list of dependence groups",
+        )
+    )
+    return []
+
+
+def _validate_group_matrix(
+    gpath: str,
+    params: list[str],
+    raw_group: dict[str, Any],
+    issues: list[SpecificationIssue],
+) -> None:
+    matrix_key = None
+    for candidate in (
+        "correlation",
+        "matrix",
+        "correlation_matrix",
+        "latent_correlation",
+        "latent_correlation_matrix",
+        "R",
+        "r",
+    ):
+        if candidate in raw_group:
+            matrix_key = candidate
+            break
+    if matrix_key is None:
+        issues.append(
+            SpecificationIssue(
+                path=f"{gpath}.correlation",
+                message="missing correlation matrix",
+            )
+        )
+        return
+    matrix = raw_group.get(matrix_key)
+    if not isinstance(matrix, list):
+        issues.append(
+            SpecificationIssue(
+                path=f"{gpath}.{matrix_key}",
+                message="expected a square matrix",
+            )
+        )
+        return
+    if not (params and all(isinstance(x, str) and x for x in params)):
+        return
+    d = len(params)
+    if len(matrix) != d:
+        issues.append(
+            SpecificationIssue(
+                path=f"{gpath}.{matrix_key}",
+                message=f"correlation matrix must have {d} rows",
+            )
+        )
+        return
+    try:
+        arr = np.asarray(matrix, dtype=float)
+    except (TypeError, ValueError):
+        issues.append(
+            SpecificationIssue(
+                path=f"{gpath}.{matrix_key}",
+                message="correlation entries must be numbers",
+            )
+        )
+        return
+    if arr.ndim != 2 or arr.size != d * d:
+        issues.append(
+            SpecificationIssue(
+                path=f"{gpath}.{matrix_key}",
+                message=f"correlation matrix must be {d}x{d}",
+            )
+        )
+        return
+    try:
+        validate_latent_correlation(arr)
+    except ValueError as exc:
+        issues.append(
+            SpecificationIssue(
+                path=f"{gpath}.{matrix_key}",
+                message=str(exc),
+            )
+        )
+
+
+def _uncertainty_is_nonstochastic_raw(uncertainty_raw: Any) -> bool:
+    if uncertainty_raw is None:
+        return True
+    if not isinstance(uncertainty_raw, dict):
+        return False
+    utype = uncertainty_raw.get("type")
+    canonical_utype = None
+    if isinstance(utype, str):
+        from .registry import canonical_uncertainty_type_name
+
+        canonical_utype = canonical_uncertainty_type_name(utype)
+        if canonical_utype is None:
+            canonical_utype = utype
+    if canonical_utype in ("No", "Bias", "NoUncertainty", "BiasUncertainty"):
+        return True
+    # CategoricalReplacement is inherently stochastic because the flip
+    # decision uses a (Sobol/MC) random draw, even when the flip
+    # distribution is a Dirac delta.  Align with the runtime typed
+    # semantics in ``CategoricalReplacementUncertainty.is_stochastic``.
+    if canonical_utype in (
+        "CategoricalReplacement",
+        "CategoricalReplacementUncertainty",
+    ):
+        return False
+    params_unc = uncertainty_raw.get("parameters")
+    if isinstance(params_unc, dict):
+        dist_raw = params_unc.get("distribution")
+        if dist_raw is None:
+            dist_raw = params_unc.get("replacement_distribution")
+        if isinstance(dist_raw, dict):
+            dtype = dist_raw.get("type")
+            if isinstance(dtype, str) and "DiracDelta" in dtype:
+                return True
+    return False
+
+
+def _validate_group_parameters(
+    gpath: str,
+    params: list[str],
+    raw_parameters: Any,
+    raw_parameter_names: set[str],
+    issues: list[SpecificationIssue],
+) -> None:
+    for index, pname in enumerate(params):
+        if pname not in raw_parameter_names:
+            issues.append(
+                SpecificationIssue(
+                    path=f"{gpath}.parameters.{index}",
+                    message=(
+                        f"unknown parameter reference {pname!r}; "
+                        f"defined parameters: {sorted(raw_parameter_names)}"
+                    ),
+                )
+            )
+            continue
+        raw_param = (
+            raw_parameters.get(pname) if isinstance(raw_parameters, dict) else None
+        )
+        explicit_type = raw_param.get("type") if isinstance(raw_param, dict) else None
+        inferred = _infer_parameter_type_from_uncertainty(
+            raw_param.get("uncertainty") if isinstance(raw_param, dict) else None
+        )
+        ptype_name = (
+            explicit_type
+            if explicit_type is not None
+            else (inferred.name if inferred is not None else None)
+        )
+        if ptype_name is None:
+            nominal = (
+                raw_param.get("nominal_value") if isinstance(raw_param, dict) else None
+            )
+            if isinstance(nominal, bool):
+                ptype_name = "BINARY"
+            elif isinstance(nominal, str):
+                ptype_name = "CATEGORICAL"
+            elif isinstance(nominal, (int, float, np.integer, np.floating)):
+                ptype_name = "NUMERICAL"
+        if ptype_name not in ("NUMERICAL", "DISCRETE", "BINARY"):
+            issues.append(
+                SpecificationIssue(
+                    path=f"{gpath}.parameters.{index}",
+                    message=(
+                        "parameter is not in a supported "
+                        "continuous, ordered-discrete, or "
+                        "binary domain"
+                    ),
+                )
+            )
+        if isinstance(raw_param, dict):
+            uncertainty_raw = raw_param.get("uncertainty")
+            if _uncertainty_is_nonstochastic_raw(uncertainty_raw):
+                issues.append(
+                    SpecificationIssue(
+                        path=f"{gpath}.parameters.{index}",
+                        message=(
+                            "constant or non-stochastic parameter "
+                            "is not allowed in a dependence group"
+                        ),
+                    )
+                )
+
+
+def _validate_dependence_section(
+    document: Any,
+    issues: list[SpecificationIssue],
+    raw_parameters: Any,
+    raw_parameter_names: set[str],
+) -> list[str]:
+    """Validate the ``dependence`` section and return group member names."""
+    raw_dependence = document.get("dependence")
+    group_param_map: dict[str, list[str]] = {}
+    all_group_params: list[str] = []
+    group_items = _dependence_group_items(raw_dependence, issues)
+    for group_name, raw_group in group_items:
+        if not isinstance(group_name, str) or not group_name:
+            issues.append(
+                SpecificationIssue(
+                    path="dependence",
+                    message="dependence group names must be non-empty strings",
+                )
+            )
+            continue
+        gpath = f"dependence.{group_name}"
+        if not isinstance(raw_group, dict):
+            issues.append(
+                SpecificationIssue(
+                    path=gpath,
+                    message="expected a dependence group definition",
+                )
+            )
+            continue
+        allowed_group_keys = {
+            "parameters",
+            "correlation",
+            "matrix",
+            "correlation_matrix",
+            "latent_correlation",
+            "latent_correlation_matrix",
+            "R",
+            "r",
+            "name",
+            "type",
+        }
+        for key in raw_group:
+            if key not in allowed_group_keys:
+                issues.append(
+                    SpecificationIssue(
+                        path=f"{gpath}.{key}",
+                        message=(
+                            "unknown key; allowed: "
+                            f"{sorted(allowed_group_keys - {'name', 'type'})}"
+                        ),
+                    )
+                )
+        params = raw_group.get("parameters")
+        if not isinstance(params, list) or not params:
+            issues.append(
+                SpecificationIssue(
+                    path=f"{gpath}.parameters",
+                    message="expected a non-empty list of parameter names",
+                )
+            )
+            params = []
+        else:
+            for index, item in enumerate(params):
+                if not isinstance(item, str) or not item:
+                    issues.append(
+                        SpecificationIssue(
+                            path=f"{gpath}.parameters.{index}",
+                            message="expected a non-empty parameter name string",
+                        )
+                    )
+            if len(set(params)) != len(params):
+                issues.append(
+                    SpecificationIssue(
+                        path=f"{gpath}.parameters",
+                        message="duplicate parameter references in dependence group",
+                    )
+                )
+        _validate_group_matrix(
+            gpath, params if isinstance(params, list) else [], raw_group, issues
+        )
+        if isinstance(params, list) and all(isinstance(x, str) and x for x in params):
+            _validate_group_parameters(
+                gpath, params, raw_parameters, raw_parameter_names, issues
+            )
+            group_param_map[group_name] = list(params)
+    _check_dependence_group_overlap(group_param_map, all_group_params, issues)
+    # empty group already handled.
+    return list(all_group_params)
+
+
+def _check_dependence_group_overlap(
+    group_param_map: dict[str, list[str]],
+    all_group_params: list[str],
+    issues: list[SpecificationIssue],
+) -> None:
+    """Append issues for parameters shared across dependence groups."""
+    for gname, gparams in group_param_map.items():
+        for pname in gparams:
+            if pname in all_group_params:
+                issues.append(
+                    SpecificationIssue(
+                        path=f"dependence.{gname}.parameters",
+                        message=(
+                            f"parameter {pname!r} appears in multiple "
+                            f"dependence groups"
+                        ),
+                    )
+                )
+            all_group_params.append(pname)
+
+
+def _scenario_branch_list(
+    raw_scenarios: Any, issues: list[SpecificationIssue]
+) -> list[tuple[str, Any]]:
+    if raw_scenarios is None:
+        return []
+    if isinstance(raw_scenarios, list):
+        scenario_list = []
+        for index, item in enumerate(raw_scenarios):
+            name = None
+            if isinstance(item, Mapping):
+                name = item.get("name")
+            else:
+                name = getattr(item, "name", None)
+            if not name:
+                name = str(index)
+            scenario_list.append((str(name), item))
+        return scenario_list
+    if isinstance(raw_scenarios, dict):
+        return [(str(key), item) for key, item in raw_scenarios.items()]
+    issues.append(
+        SpecificationIssue(
+            path="scenarios",
+            message="expected a list or mapping of scenario branches",
+        )
+    )
+    return []
+
+
+def _branch_probability(
+    spath: str,
+    raw_branch: dict[str, Any],
+    issues: list[SpecificationIssue],
+    branch_probs: list[float],
+) -> None:
+    prob = None
+    prob_key = None
+    for candidate in ("probability", "prob", "p"):
+        if candidate in raw_branch:
+            prob_key = candidate
+            prob = raw_branch.get(candidate)
+            break
+    if prob_key is None:
+        issues.append(
+            SpecificationIssue(
+                path=f"{spath}.probability",
+                message="missing required field 'probability'",
+            )
+        )
+        return
+    if isinstance(prob, bool) or not isinstance(
+        prob, (int, float, np.integer, np.floating)
+    ):
+        issues.append(
+            SpecificationIssue(path=f"{spath}.probability", message="expected a number")
+        )
+        return
+    pval = float(prob)
+    if not np.isfinite(pval) or pval < 0.0 or pval > 1.0:
+        issues.append(
+            SpecificationIssue(
+                path=f"{spath}.probability",
+                message="probability must lie in [0, 1]",
+            )
+        )
+        return
+    branch_probs.append(pval)
+
+
+def _branch_values(
+    spath: str,
+    raw_branch: dict[str, Any],
+    raw_parameter_names: set[str],
+    group_members: set[str],
+    issues: list[SpecificationIssue],
+) -> dict[str, Any]:
+    values_raw = None
+    for candidate in ("values", "value", "fixed_values", "fixed", "deterministic"):
+        if candidate in raw_branch:
+            values_raw = raw_branch.get(candidate)
+            break
+    if values_raw is None:
+        values_raw = {}
+    if not isinstance(values_raw, dict):
+        issues.append(
+            SpecificationIssue(path=f"{spath}.values", message="expected a mapping")
+        )
+        return {}
+    for vname in values_raw:
+        if not isinstance(vname, str):
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.values",
+                    message="parameter names must be strings",
+                )
+            )
+            continue
+        if vname not in raw_parameter_names:
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.values.{vname}",
+                    message=(
+                        f"unknown parameter reference {vname!r}; "
+                        f"defined parameters: {sorted(raw_parameter_names)}"
+                    ),
+                )
+            )
+        if vname in group_members:
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.values.{vname}",
+                    message="scenario branch may not fix a dependence-group member",
+                )
+            )
+    return values_raw if isinstance(values_raw, dict) else {}
+
+
+def _branch_overrides(
+    spath: str,
+    raw_branch: dict[str, Any],
+    raw_parameter_names: set[str],
+    all_group_params: set[str],
+    issues: list[SpecificationIssue],
+) -> None:
+    overrides_raw = None
+    for candidate in (
+        "overrides",
+        "override",
+        "marginals",
+        "marginal_overrides",
+        "parameters",
+        "conditional",
+        "conditional_marginals",
+        "conditional_overrides",
+    ):
+        if candidate in raw_branch:
+            overrides_raw = raw_branch.get(candidate)
+            break
+    if overrides_raw is None:
+        overrides_raw = {}
+    if not isinstance(overrides_raw, dict):
+        issues.append(
+            SpecificationIssue(path=f"{spath}.overrides", message="expected a mapping")
+        )
+        return
+    group_members = set(all_group_params)
+    for pname, praw in overrides_raw.items():
+        if not isinstance(pname, str):
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.overrides",
+                    message="parameter names must be strings",
+                )
+            )
+            continue
+        if pname not in raw_parameter_names:
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.overrides.{pname}",
+                    message=(
+                        f"unknown parameter reference {pname!r}; "
+                        f"defined parameters: {sorted(raw_parameter_names)}"
+                    ),
+                )
+            )
+        if not isinstance(praw, dict):
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.overrides.{pname}",
+                    message="expected a parameter definition",
+                )
+            )
+            continue
+        issues.extend(_validate_parameter_mapping(praw, f"{spath}.overrides.{pname}"))
+        if pname in group_members and _uncertainty_is_nonstochastic_raw(
+            praw.get("uncertainty") if isinstance(praw, dict) else None
+        ):
+            issues.append(
+                SpecificationIssue(
+                    path=f"{spath}.overrides.{pname}",
+                    message=(
+                        "scenario branch may not replace a "
+                        "dependence-group member with a "
+                        "constant/Dirac/non-stochastic marginal"
+                    ),
+                )
+            )
+
+
+def _validate_scenario_branch(
+    spath_key: str,
+    raw_branch: Any,
+    issues: list[SpecificationIssue],
+    raw_parameter_names: set[str],
+    all_group_params: list[str],
+    branch_probs: list[float],
+    seen_branch_names: list[str],
+) -> None:
+    if spath_key in seen_branch_names:
+        issues.append(
+            SpecificationIssue(
+                path=f"scenarios.{spath_key}",
+                message=f"duplicate scenario branch name {spath_key!r}",
+            )
+        )
+    else:
+        seen_branch_names.append(spath_key)
+    spath = f"scenarios.{spath_key}"
+    if not isinstance(raw_branch, dict):
+        issues.append(
+            SpecificationIssue(
+                path=spath, message="expected a scenario branch definition"
+            )
+        )
+        return
+    group_members = set(all_group_params)
+    _branch_probability(spath, raw_branch, issues, branch_probs)
+    _branch_values(spath, raw_branch, raw_parameter_names, group_members, issues)
+    _branch_overrides(
+        spath, raw_branch, raw_parameter_names, set(all_group_params), issues
+    )
+
+
+def _probability_sum_check(
+    branch_probs: list[float], issues: list[SpecificationIssue]
+) -> None:
+    if not branch_probs:
+        return
+    k = len(branch_probs)
+    eps = float(np.finfo(float).eps)
+    prob_tol = (
+        100.0 * eps * max(1, k) * max(1.0, float(sum(abs(p) for p in branch_probs)))
+    )
+    if abs(sum(branch_probs) - 1.0) > prob_tol:
+        issues.append(
+            SpecificationIssue(
+                path="scenarios",
+                message="scenario branch probabilities must sum to 1",
+            )
+        )
+
+
+def _validate_scenario_section(
+    document: Any,
+    issues: list[SpecificationIssue],
+    raw_parameter_names: set[str],
+    all_group_params: list[str],
+) -> None:
+    """Validate the ``scenarios`` section."""
+    raw_scenarios = document.get("scenarios")
+    scenario_list = _scenario_branch_list(raw_scenarios, issues)
+
+    branch_probs: list[float] = []
+    seen_branch_names: list[str] = []
+    for spath_key, raw_branch in scenario_list:
+        _validate_scenario_branch(
+            spath_key,
+            raw_branch,
+            issues,
+            raw_parameter_names,
+            all_group_params,
+            branch_probs,
+            seen_branch_names,
+        )
+
+    _probability_sum_check(branch_probs, issues)
+
+
+def _validate_sensors_section(
+    raw_sensors: Any, issues: list[SpecificationIssue], raw_parameter_names: set[str]
+) -> None:
+    if not isinstance(raw_sensors, dict):
+        return
+    for name, raw in raw_sensors.items():
+        if not isinstance(name, str):
+            issues.append(
+                SpecificationIssue(
+                    path=f"sensors.{name}",
+                    message="sensor names must be strings",
+                )
+            )
+            continue
+        issues.extend(
+            _validate_sensor_mapping(raw, f"sensors.{name}", raw_parameter_names)
+        )
+
+
+def _validate_parameters_section(
+    raw_parameters: dict[str, Any], issues: list[SpecificationIssue]
+) -> None:
+    for name, raw in raw_parameters.items():
+        if not isinstance(name, str):
+            issues.append(
+                SpecificationIssue(
+                    path=f"parameters.{name}",
+                    message="parameter names must be strings",
+                )
+            )
+            continue
+        issues.extend(_validate_parameter_mapping(raw, f"parameters.{name}"))
+
+
 class UncertaintySpecification(BaseModel):
     """An uncertainty specification document.
 
@@ -1211,12 +1983,35 @@ class UncertaintySpecification(BaseModel):
     )
     model: dict[str, Any] | None = None
     parameters: dict[str, ParameterDefinition] | None = None
+    dependence: dict[str, DependenceGroupDefinition] | None = None
+    scenarios: (
+        list[ScenarioBranchDefinition] | dict[str, ScenarioBranchDefinition] | None
+    ) = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_stage4_sections(cls, document: Any) -> Any:
+        if isinstance(document, dict):
+            document = dict(document)
+            dependence = document.get("dependence")
+            if isinstance(dependence, list):
+                normalized: dict[str, Any] = {}
+                for index, item in enumerate(dependence):
+                    if isinstance(item, dict):
+                        item = dict(item)
+                        name = item.get("name")
+                        if not isinstance(name, str) or not name:
+                            name = f"group_{index}"
+                        normalized[name] = item
+                    else:
+                        normalized[f"group_{index}"] = item
+                document["dependence"] = normalized
+        return document
 
     @model_validator(mode="before")
     @classmethod
     def _collect_semantic_errors(cls, document: Any) -> Any:
         """Collect all problems in the document before Pydantic builds it.
-
         Running before field validation lets structural problems (unknown
         top-level keys) and semantic problems (bad schema version, invalid
         sensor definitions) be reported together, so one load reports
@@ -1224,9 +2019,7 @@ class UncertaintySpecification(BaseModel):
         """
         if not isinstance(document, dict):
             return document
-
         issues: list[SpecificationIssue] = []
-
         for key in document:
             if key not in _SPECIFICATION_KEYS:
                 issues.append(
@@ -1235,7 +2028,6 @@ class UncertaintySpecification(BaseModel):
                         message=f"unknown key; allowed: {sorted(_SPECIFICATION_KEYS)}",
                     )
                 )
-
         if "sensors" in document and "measurements" in document:
             issues.append(
                 SpecificationIssue(
@@ -1246,7 +2038,6 @@ class UncertaintySpecification(BaseModel):
                     ),
                 )
             )
-
         version = document.get("schema_version")
         if version is None:
             issues.append(
@@ -1264,29 +2055,12 @@ class UncertaintySpecification(BaseModel):
                     ),
                 )
             )
-
         raw_parameters = document.get("parameters")
         raw_parameter_names: set[str] = (
             set(raw_parameters) if isinstance(raw_parameters, dict) else set()
         )
-
         raw_sensors = document.get("sensors", document.get("measurements"))
-        if isinstance(raw_sensors, dict):
-            for name, raw in raw_sensors.items():
-                if not isinstance(name, str):
-                    issues.append(
-                        SpecificationIssue(
-                            path=f"sensors.{name}",
-                            message="sensor names must be strings",
-                        )
-                    )
-                    continue
-                issues.extend(
-                    _validate_sensor_mapping(
-                        raw, f"sensors.{name}", raw_parameter_names
-                    )
-                )
-
+        _validate_sensors_section(raw_sensors, issues, raw_parameter_names)
         if raw_parameters is not None and not isinstance(raw_parameters, dict):
             issues.append(
                 SpecificationIssue(
@@ -1295,17 +2069,14 @@ class UncertaintySpecification(BaseModel):
                 )
             )
         elif isinstance(raw_parameters, dict):
-            for name, raw in raw_parameters.items():
-                if not isinstance(name, str):
-                    issues.append(
-                        SpecificationIssue(
-                            path=f"parameters.{name}",
-                            message="parameter names must be strings",
-                        )
-                    )
-                    continue
-                issues.extend(_validate_parameter_mapping(raw, f"parameters.{name}"))
-
+            _validate_parameters_section(raw_parameters, issues)
+        # Validate Stage 4 dependence and scenario sections.
+        all_group_params = _validate_dependence_section(
+            document, issues, raw_parameters, raw_parameter_names
+        )
+        _validate_scenario_section(
+            document, issues, raw_parameter_names, all_group_params
+        )
         # Version 1.0 documents are accepted only without the removed sensor
         # location field; normalize accepted documents to the current schema.
         if version == "1.0":
@@ -1322,9 +2093,9 @@ class UncertaintySpecification(BaseModel):
                                 ),
                             )
                         )
-            if not any(issue.path.endswith(".location") for issue in issues):
-                document["schema_version"] = "2.0"
-
+        if not issues:
+            if version in ("1.0", "2.0"):
+                document["schema_version"] = "3.0"
         if issues:
             raise SpecificationValidationError(issues)
         return document
