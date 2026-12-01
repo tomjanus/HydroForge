@@ -17,22 +17,16 @@ This workflow provides a complete system for:
 
 ## 1. Repository Setup
 
-### 1.1 Initialize the Skill System
+### 1.1 OpenCode and skill setup
 
-Before using any engineering skills, run the setup skill to configure the repository:
+This repository's agent configuration targets OpenCode. See the README's
+[agentic development setup](README.md#agentic-development-with-opencode) for
+installation steps and optional tools.
 
-```bash
-# This will scaffold the configuration the engineering skills assume
-# It reads the current repo state and asks you to confirm choices
-
-# Key files it creates/edits:
-# - AGENTS.md or CLAUDE.md (adds ## Agent skills block)
-# - docs/agents/issue-tracker.md
-# - docs/agents/triage-labels.md (if triage skill installed)
-# - docs/agents/domain.md
-# - docs/agents/GLOSSARY.md
-# - .scratch/ directory for a local issue tracker (only if not using GitHub)
-```
+The repository already has its issue-tracker, triage, and domain conventions in
+`AGENTS.md` and `docs/agents/`. Do not rerun the `setup-matt-pocock-skills`
+skill for routine work. Use it only when intentionally changing those
+conventions.
 
 ### 1.2 Issue Tracker Configuration
 
@@ -317,7 +311,7 @@ SPECIFY → PLAN → TASKS → IMPLEMENT
 
 ### 6.3 Spec Template
 
-See `.opencode/skills/spec-driven-development/SKILL.md` for the full template, but the spec should always include:
+See the `spec-driven-development` skill (from Addy Osmani's collection, if installed) for the full template; otherwise use the checklist below. The spec should always include:
 - Objective
 - Tech stack
 - Commands (build, test, lint, dev)
@@ -564,7 +558,7 @@ Here's the complete flow from idea to shipped code:
 ### 10.3 Pull Request Process
 
 1. **Ensure CI passes** locally before pushing
-2. **Fill PR template** (based on matt_pocock_skills/pr skill):
+2. **Fill PR template** (based on Matt Pocock's `pr` skill, if installed):
    - Summary with diagram/diff-sketch/tree
    - Evidence (before/after test results)
    - Merge danger (one-way or two-way door)
@@ -722,9 +716,11 @@ From `pyproject.toml`:
 
 ## 14. Skill Integration Summary
 
-This workflow integrates skills from three repositories:
+This workflow draws on skills from these public repositories. Install them
+locally if you want to use them; downloaded skills are not tracked by this
+repository.
 
-### From Matt Pocock's Skills (`/home/lepton/Documents/git_projects/matt_pocock_skills/`)
+### From [Matt Pocock's Skills](https://github.com/mattpocock/skills)
 - **TDD** — Test-driven development with red-green-refactor loop
 - **to-tickets** — Break work into tracer-bullet tickets
 - **pr** — PR body template and best practices
@@ -734,7 +730,7 @@ This workflow integrates skills from three repositories:
 - **triage** — Issue triage and labeling
 - **to-spec** — Convert tickets to specs
 
-### From Addy Osmani's Skills (`/home/lepton/Documents/git_projects/addy_osmani_skills/`)
+### From [Addy Osmani's Agent Skills](https://github.com/addyosmani/agent-skills)
 - **git-workflow-and-versioning** — Trunk-based development, atomic commits, branch naming
 - **test-driven-development** — Comprehensive TDD with test pyramids, DAMP over DRY
 - **spec-driven-development** — Spec before coding with 4-phase workflow
@@ -752,3 +748,19 @@ This workflow integrates skills from three repositories:
 - **Architecture**: Domain modeling + ADRs keep architecture clean and documented
 - **Trackability**: Local markdown tracker + descriptive commits + changelog = full audit trail
 - **Shippable**: Sphinx documentation + release process = professional-grade delivery
+
+---
+
+## 15. Optional no-mistakes validation before a PR
+
+`no-mistakes` is an optional, recommended validation workflow for contributors
+who want an agent-driven review and quality checks before opening a PR. It is
+not required for every PR. Its agent steps can consume model tokens, so use it
+when the extra validation is useful.
+
+The repository's `.no-mistakes.yaml` defines the local gates. To try the
+workflow, install and initialize `no-mistakes` using the
+[quick start](https://kunchenguid.github.io/no-mistakes/start-here/quick-start/).
+On a committed feature branch, run `/no-mistakes` in OpenCode or push the
+branch to the `no-mistakes` remote. Review its configuration before use; the
+workflow may perform Git and PR operations.

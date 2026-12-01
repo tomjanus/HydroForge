@@ -324,6 +324,123 @@ Repository conventions and the development workflow are described in
 [`WORKFLOW_GUIDELINES.md`](WORKFLOW_GUIDELINES.md). Domain terminology is in
 [`GLOSSARY.md`](GLOSSARY.md).
 
+## Agentic development with OpenCode
+
+Agentic development is optional. The shared agent setup in this repository is
+for [OpenCode](https://opencode.ai/docs/); normal development does not require
+these tools.
+
+### Set up
+
+1. Install OpenCode using its
+   [installation instructions](https://opencode.ai/docs/). On Linux or macOS,
+   the official install script is:
+
+   ```bash
+   curl -fsSL https://opencode.ai/v2/install | bash
+   ```
+
+   Start OpenCode from the repository root and connect a model provider.
+2. From the repository root, optionally install the skill collections used by
+   the workflow:
+
+   ```bash
+   npx skills@latest add mattpocock/skills -a opencode
+   npx skills@latest add addyosmani/agent-skills -a opencode
+   ```
+
+   These skills are installed locally and are not tracked by Git. The
+   repository-owned `ci-gate-local` skill is at
+   `.opencode/skills/ci-gate-local/SKILL.md`.
+
+   Agent profiles also reference skills that are not part of those two
+   collections, such as `scientific-python`, `scientific-research`,
+   `water-distribution`, `publication-writing`, `documentation`,
+   `sphinx-docs`, `unslop`, and
+   `python-repository-exploration`. Those are optional: install them
+   separately if you want that guidance, or let the agent continue with the
+   repository instructions in its profile.
+3. Run `opencode` in the repository. OpenCode reads the shared agent and
+   command definitions from `.opencode/agents/` and `.opencode/commands/`.
+
+### Repository guidance and workflow
+
+- Read `AGENTS.md` for repository-specific agent instructions.
+- Follow `WORKFLOW_GUIDELINES.md` for the development process and conventions.
+- Check `docs/agents/` for issue-tracker, triage-label, and domain guidance.
+- Update tests and documentation when behaviour changes. Run the formatting,
+  lint, type-check, and test commands listed under [Development](#development).
+- Use the role-specific profiles in `.opencode/agents/` when appropriate.
+  Serena is optional; without it, use the available code-navigation tools.
+
+### Repository file map
+
+| Path | Purpose |
+| --- | --- |
+| `AGENTS.md` | Repository-specific agent instructions and delegation rules |
+| `WORKFLOW_GUIDELINES.md` | Development process, conventions, and skill integration |
+| `docs/agents/` | Issue-tracker, triage-label, and domain guidance |
+| `.opencode/opencode.json` | Shared OpenCode configuration (Serena disabled by default) |
+| `.opencode/agents/*.md` | Role-specific agent profiles and model escalation notes |
+| `.opencode/commands/*.md` | Worker command definitions |
+| `.opencode/skills/ci-gate-local/SKILL.md` | Repository-owned local CI gate skill |
+| `.no-mistakes.yaml` | Optional local validation gates |
+
+### Typical workflow
+
+1. Read `AGENTS.md`, `WORKFLOW_GUIDELINES.md`, and `docs/agents/`.
+2. Start from the issue tracker and create or update a spec when needed.
+3. Implement with the appropriate agent profile, preferring TDD.
+4. Run the formatting, lint, type-check, and test commands from
+   [Development](#development).
+5. Run the local CI gate from `ci-gate-local` before pushing.
+6. Optionally run `no-mistakes` for additional agent-driven validation.
+7. Commit only the files intended for the contribution; keep personal model
+   or tool edits out of the commit.
+
+### Optional tools
+
+**Serena.** The OpenCode MCP entry is disabled by default. To enable it, install
+[Serena](https://oraios.github.io/serena/02-usage/010_installation.html) with
+`uv tool install -p 3.13 serena-agent`, then set `"enabled": true` for Serena
+in `.opencode/opencode.json` and restart OpenCode. Keep this personal change
+local.
+
+**no-mistakes.** The repository includes `.no-mistakes.yaml` for its optional
+local gates. To use the recommended agent-driven validation workflow, install
+and initialize the CLI:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kunchenguid/no-mistakes/main/docs/install.sh | sh
+no-mistakes doctor
+no-mistakes init
+```
+
+On a committed feature branch, run `/no-mistakes` in OpenCode or push the branch
+to the `no-mistakes` remote, as described in the
+[quick start](https://kunchenguid.github.io/no-mistakes/start-here/quick-start/).
+This is not required for every PR and can consume model tokens. Review its
+configuration before running it because the workflow may perform Git and PR
+operations.
+
+### Model routing
+
+The shared agents currently use OpenCode Go models: `opencode-go/beam-free`,
+`opencode-go/mimo-v2.6-flash`, and `opencode-go/gpt-6-luna` (including the
+`#high` variant). You need access to those models through OpenCode Go to use the
+default routing.
+
+To use another provider locally, edit the `model:` value in the frontmatter of
+the relevant `.opencode/agents/<agent>.md` file. Also update that agent's
+`Model escalation` section at the end of the file so its prompt matches the
+models you have configured. For the `/luna-worker` command, change the
+`model:` value in `.opencode/commands/luna-worker.md` as well. OpenCode model
+IDs use the `provider/model` form and may include a `#variant`.
+
+Keep personal routing edits out of contributions: do not stage or commit those
+agent or command changes. When preparing a PR, stage only the files intended
+for that contribution.
+
 ## Citation
 
 If you use HydroForge in research, cite the HydroForge repository and record the

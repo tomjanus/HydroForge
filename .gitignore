@@ -222,7 +222,13 @@ teach/
 tasks/
 prompt/
 .serena/
-.opencode/
+.opencode/node_modules/
+.opencode/package.json
+.opencode/package-lock.json
+.opencode/bun.lock
+.opencode/skills/*
+!.opencode/skills/ci-gate-local/
+.opencode/skills/ci-gate-local/*
+!.opencode/skills/ci-gate-local/SKILL.md
 .skill-manager.json
-AGENTS.md
 .gituntracked
