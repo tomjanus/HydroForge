@@ -458,7 +458,7 @@ When pipeline exceeds 10 minutes, apply these strategies (in order of impact):
 
 ### 9.1 Sphinx Documentation Setup
 
-HydroForge already has a spec document at `spec/0001-uncertainty-scenario-generation.md`. To add Sphinx documentation:
+To add Sphinx documentation:
 
 ```bash
 # Install Sphinx
