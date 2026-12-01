@@ -1,0 +1,32 @@
+# Local gates mirror .github/workflows/ci.yml.
+# They run with the daemon's Python interpreter; GitHub Actions still checks
+# the supported Python 3.10-3.13 matrix.
+commands:
+  prepare: >-
+    python -m pip install --upgrade pip &&
+    python -m pip install -e ".[dev]" build setuptools wheel
+  lint: >-
+    black --check . &&
+    flake8 --config=.flake8 . &&
+    mypy .
+
+# Keep no-mistakes' core Test step focused on intent-specific scenarios.
+# The full CI test suite runs as a separate gate below.
+test:
+  prepare: true
+
+gates:
+  - name: ci-tests
+    after: test
+    command: pytest
+  - name: package-build
+    after: lint
+    command: |
+      # The CI workflow uses Ubuntu and these same POSIX shell operations.
+      set -eu
+      python -m build
+      python tests/packaging/check_distribution_metadata.py dist
+      target_dir="$(mktemp -d)"
+      trap 'rm -rf "$target_dir"' EXIT
+      python -m pip install --no-deps --target "$target_dir" dist/*.whl
+      PYTHONPATH="$target_dir" python -c "from importlib.metadata import version; print(version('hydroforge-tools'))"
