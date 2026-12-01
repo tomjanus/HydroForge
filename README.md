@@ -152,8 +152,7 @@ The sampling package also exports `SobolSampler`, `HaltonSampler`,
 `StratifiedSampler`, `ConditionalMonteCarloSampler`,
 `NestedMonteCarloSampler`, `ScenarioTreeSampler`, `MixedStrategySampler`,
 `GibbsSampler` (deprecated legacy independent marginal resampler, not MCMC;
-not removed in Stage 4), and
-supporting specification types. See
+retained for compatibility), and supporting specification types. See
 [`src/hydroforge/sampling/README.md`](src/hydroforge/sampling/README.md) for the
 statistical assumptions and current limitations.
 
@@ -251,16 +250,14 @@ currently use one configuration type for both scopes.
 
 ### Uncertainty-to-simulation workflow
 
-The Stage 3 workflow, supported quantities, reproducibility rules, persistence
-format, and limitations are documented in
+The uncertain-model workflow, supported quantities, reproducibility rules,
+persistence format, and limitations are documented in
 [`docs/uncertainty-to-simulation.md`](docs/uncertainty-to-simulation.md).
 Runnable examples are paired as
 [`WNTR Python`](examples/wntr_static_uncertainty.py) /
 [`WNTR notebook`](examples/wntr_static_uncertainty.ipynb) and
 [`PTSNET Python`](examples/ptsnet_dynamic_uncertainty.py) /
-[`PTSNET notebook`](examples/ptsnet_dynamic_uncertainty.ipynb). The
-acceptance evidence is linked from
-[`docs/stage3-traceability.md`](docs/stage3-traceability.md).
+[`PTSNET notebook`](examples/ptsnet_dynamic_uncertainty.ipynb).
 
 ### EPANET file I/O
 

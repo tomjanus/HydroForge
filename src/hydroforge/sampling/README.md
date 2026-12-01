@@ -9,7 +9,7 @@ sequences, hierarchical sampling, stratification, and scenario-tree generation.
 The class named `GibbsSampler` is a legacy independent-resampling implementation,
 not a Markov chain Monte Carlo sampler.
 
-For Stage 4 dependence, scenario branches, and objective-specific guidance, see
+For dependence, scenario branches, and objective-specific guidance, see
 [docs/sampling-strategies.md](../../../docs/sampling-strategies.md).
 
 ## Overview
@@ -782,7 +782,7 @@ for scenario in sampler.generate(100):
 Use `MonteCarloSampler` for independent marginal draws. Do not use
 `GibbsSampler` when conditional sampling, dependent joint distributions, or
 MCMC guarantees are required. `GibbsSampler` remains available for
-compatibility and is not removed in Stage 4.
+compatibility.
 
 ---
 

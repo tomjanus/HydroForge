@@ -89,14 +89,12 @@ binary parameters. Distribution-domain inference takes precedence when the
 domain is informative; nominal-value inference is the fallback. An explicitly
 conflicting type is rejected.
 
-Independent Stage 3 behavior remains the default when a specification has no
-`dependence` or `scenarios` section. Stage 4 adds Gaussian-copula dependence
-groups and finite conditional scenario branches to version 3.0
-specifications. See
+Specifications without `dependence` or `scenarios` sections retain independent
+marginal behavior. Version 3.0 specifications can also define Gaussian-copula
+dependence groups and finite conditional scenario branches. See
 [sampling-strategies.md](sampling-strategies.md) for latent-correlation
 semantics, supported and unsupported combinations, allocation weights, and
-objective-specific budget guidance. Stage 3 independent behavior is described in
-[stage4-correlation-out-of-scope.md](stage4-correlation-out-of-scope.md).
+objective-specific budget guidance.
 
 ## 3. Map each scenario to a fresh model
 
@@ -186,9 +184,9 @@ mapper fails with an actionable compatibility error.
 
 - Values are assumed to use the target model's units; no unit conversion is
   performed.
-- Parameter correlations and dependent marginals are supported in Stage 4 through
-  version 3.0 dependence groups and `SamplingPlan`; independent Stage 3
-  behavior remains the default without those sections. See
+- Parameter correlations and dependent marginals are supported through version
+  3.0 dependence groups and `SamplingPlan`; specifications without those
+  sections retain independent marginals. See
   [sampling-strategies.md](sampling-strategies.md).
 - Mesh-index measurements are tied to the selected backend's discretization.
 - PTSNET interior measurements currently support only `head` and `flowrate`.
