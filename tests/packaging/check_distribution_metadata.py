@@ -11,9 +11,14 @@ from email.parser import BytesParser
 from pathlib import Path
 from zipfile import ZipFile
 
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
 EXPECTED_DISTRIBUTION_NAME = "hydroforge-tools"
 EXPECTED_CLI_ENTRY_POINT = "hydroforge.cli:main"
 EXPECTED_DESCRIPTION_CONTENT_TYPE = "text/markdown"
+EXPECTED_WNTR_MINIMUM_VERSION = "1.0.0"
 _DIRECT_URL_REQUIREMENT = re.compile(
     r"\s@\s*(?:git\+|hg\+|svn\+|bzr\+|file:|https?://)",
     re.IGNORECASE,
@@ -96,6 +101,47 @@ def _verify_markdown_description(metadata: Message, artifact: str) -> None:
         raise AssertionError(f"{artifact} has an empty PyPI description.")
 
 
+def _floors_at_wntr_minimum(requirement: Requirement) -> bool:
+    """Return whether the specifier set floors WNTR at the shared minimum."""
+    expected = Version(EXPECTED_WNTR_MINIMUM_VERSION)
+    lower_bounds = [
+        specifier.version
+        for specifier in requirement.specifier
+        if specifier.operator in {">=", ">", "==", "===", "~="}
+        and "*" not in specifier.version
+    ]
+    return any(Version(lower_bound) >= expected for lower_bound in lower_bounds)
+
+
+def _verify_wntr_minimum_requirement(metadata: Message, artifact: str) -> None:
+    """Reject distributions that drop or lower the shared WNTR floor."""
+    wntr_requirements: list[tuple[str, Requirement]] = []
+    for raw_requirement in metadata.get_all("Requires-Dist", []):
+        try:
+            requirement = Requirement(raw_requirement)
+        except InvalidRequirement:
+            # Malformed entries are not this check's responsibility; other
+            # checks still reject artifacts that never declare WNTR.
+            continue
+        if canonicalize_name(requirement.name) == "wntr":
+            wntr_requirements.append((raw_requirement, requirement))
+    if not wntr_requirements:
+        raise AssertionError(
+            f"{artifact} must declare a wntr requirement with a minimum of "
+            f"{EXPECTED_WNTR_MINIMUM_VERSION}."
+        )
+    if not any(
+        _floors_at_wntr_minimum(requirement) for _, requirement in wntr_requirements
+    ):
+        declared = ", ".join(
+            raw_requirement for raw_requirement, _ in wntr_requirements
+        )
+        raise AssertionError(
+            f"{artifact} declares wntr without the required minimum of "
+            f"{EXPECTED_WNTR_MINIMUM_VERSION}: {declared}"
+        )
+
+
 def verify_release_tag(release_tag: str, version: str) -> None:
     """Reject a GitHub release tag that does not match package metadata."""
     expected_tag = f"v{version}"
@@ -145,6 +191,7 @@ def verify_distribution_artifacts(
             )
         _verify_no_direct_url_requirements(metadata, artifact)
         _verify_markdown_description(metadata, artifact)
+        _verify_wntr_minimum_requirement(metadata, artifact)
 
     if "hydroforge/__init__.py" not in wheel_members:
         raise AssertionError(

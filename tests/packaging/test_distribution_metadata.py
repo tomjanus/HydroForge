@@ -25,8 +25,10 @@ def _write_distribution_artifacts(
     description_content_type: str | None = "text/markdown",
     description: str = "# HydroForge\n\nA water network toolkit.\n",
 ) -> None:
+    if requires_dist is None:
+        requires_dist = ["wntr>=1.0.0"]
     requirement_headers = "".join(
-        f"Requires-Dist: {requirement}\n" for requirement in requires_dist or []
+        f"Requires-Dist: {requirement}\n" for requirement in requires_dist
     )
     content_type_header = (
         f"Description-Content-Type: {description_content_type}\n"
@@ -83,11 +85,47 @@ def test_artifact_checker_rejects_direct_url_requirements(tmp_path):
     distribution_dir = tmp_path / "dist"
     _write_distribution_artifacts(
         distribution_dir,
-        requires_dist=["TSNet @ git+https://github.com/glorialulu/TSNet.git"],
+        requires_dist=[
+            "wntr>=1.0.0",
+            "TSNet @ git+https://github.com/glorialulu/TSNet.git",
+        ],
     )
 
     with pytest.raises(AssertionError, match="direct URL requirements"):
         verify_distribution_artifacts(distribution_dir)
+
+
+def test_artifact_checker_requires_a_wntr_requirement(tmp_path):
+    distribution_dir = tmp_path / "dist"
+    _write_distribution_artifacts(distribution_dir, requires_dist=[])
+
+    with pytest.raises(AssertionError, match="wntr requirement"):
+        verify_distribution_artifacts(distribution_dir)
+
+
+@pytest.mark.parametrize(
+    "wntr_requirement",
+    ["wntr", "wntr>=0.9.0", "wntr>0.9"],
+)
+def test_artifact_checker_rejects_wntr_without_the_minimum(tmp_path, wntr_requirement):
+    distribution_dir = tmp_path / "dist"
+    _write_distribution_artifacts(
+        distribution_dir,
+        requires_dist=[wntr_requirement],
+    )
+
+    with pytest.raises(AssertionError, match="wntr"):
+        verify_distribution_artifacts(distribution_dir)
+
+
+def test_artifact_checker_accepts_wntr_with_tighter_bounds(tmp_path):
+    distribution_dir = tmp_path / "dist"
+    _write_distribution_artifacts(
+        distribution_dir,
+        requires_dist=["wntr>=1.0.0,<2"],
+    )
+
+    verify_distribution_artifacts(distribution_dir)
 
 
 def test_artifact_checker_rejects_an_empty_description(tmp_path):

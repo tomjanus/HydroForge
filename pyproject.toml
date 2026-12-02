@@ -47,7 +47,7 @@ dependencies = [
     "scipy>=1.8.0",
     "setuptools>=60.0.0",
     "six>=1.16.0",
-    "wntr",
+    "wntr>=1.0.0",
     "rich",
     "SALib"
 ]
@@ -56,6 +56,14 @@ hydroforge = "hydroforge.cli:main"
 
 [project.optional-dependencies]
 ptsnet = ["ptsnet"]
+
+# Documentation-only dependencies. Sphinx and its parser/theme must never
+# become runtime dependencies of the package.
+docs = [
+    "sphinx>=7.0",
+    "myst-parser>=2.0",
+    "sphinx-rtd-theme>=2.0",
+]
 
 # Dev tooling is pinned to exact versions so that the local quality gate and
 # the GitHub Actions CI gate run byte-for-byte identical tooling. Update these
