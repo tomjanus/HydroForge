@@ -412,13 +412,18 @@ the check or excluding files without justification.
 
 ### 8.2 CI Configuration (GitHub Actions)
 
-The repository's actual workflow is `.github/workflows/ci.yml`. It runs the
-following jobs:
+The repository's main CI workflow is `.github/workflows/ci.yml`. It runs on
+pull requests and pushes to `main` and contains these jobs:
 
-- `lint-test`: `black --check .`, `flake8 --config=.flake8 .`, `mypy .`, and
-  `pytest` on Python 3.12
+- `lint`: `black --check .`, `flake8 --config=.flake8 .`, and `mypy .`
+- `test`: `pytest` across Python 3.10–3.13
+- `docs`: builds Sphinx HTML with warnings treated as errors
 - `build`: builds an sdist and wheel and verifies installation of the wheel
-- `publish`: uploads to PyPI on pushes to `main` when `PYPI_TOKEN` is configured
+- `deploy-docs`: deploys the Pages artifact on pushes to `main` after all
+  quality jobs pass, using the `github-pages` environment
+
+The separate `.github/workflows/publish.yml` workflow publishes package releases
+to PyPI when a GitHub release is published.
 
 Run the same checks locally with:
 

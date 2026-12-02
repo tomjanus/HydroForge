@@ -265,8 +265,9 @@ currently use one configuration type for both scopes.
 The uncertain-model workflow, supported quantities, reproducibility rules,
 persistence format, and limitations are documented in
 [`docs/uncertainty-to-simulation.md`](docs/uncertainty-to-simulation.md).
-The complete [Sphinx documentation site](docs/index.md) includes installation,
-tutorials, how-to guides, theory, and API reference.
+The complete [published Sphinx documentation site](https://tomjanus.github.io/HydroForge/)
+includes installation, tutorials, how-to guides, theory, and API reference. Its
+[source index](docs/index.md) links to the buildable documentation source.
 Runnable examples are paired as
 [`WNTR Python`](examples/wntr_static_uncertainty.py) /
 [`WNTR notebook`](examples/wntr_static_uncertainty.ipynb) and

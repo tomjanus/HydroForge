@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint and type check
@@ -89,6 +92,11 @@ jobs:
       - name: Build documentation
         run: python -m sphinx -n -W --keep-going -b html docs docs/_build/html
 
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/_build/html
+
   build:
     name: Build Package
     runs-on: ubuntu-latest
@@ -123,3 +131,22 @@ jobs:
           target_dir="$RUNNER_TEMP/hydroforge-wheel-install"
           python -m pip install --no-deps --target "$target_dir" dist/*.whl
           PYTHONPATH="$target_dir" python -c "from importlib.metadata import version; print(version('hydroforge-tools'))"
+
+  deploy-docs:
+    name: Deploy documentation
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test, docs, build]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
