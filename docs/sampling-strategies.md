@@ -4,7 +4,7 @@ This guide explains the sampling designs available in HydroForge, their actual
 implementation behavior, and the limits that apply when interpreting their
 results. It complements
 [uncertainty-to-simulation.md](uncertainty-to-simulation.md) and is linked from
-[docs/README.md](README.md).
+the [Sphinx documentation index](index.md).
 
 The guide describes the current code in `src/hydroforge/sampling/`. It does not
 rank strategies universally. Suitability depends on the quantity of interest,
@@ -125,7 +125,11 @@ Latent correlation semantics:
 - Entries of `R` are latent normal correlations, not observed Pearson or rank
   correlations in the transformed values.
 - Discrete margins change attainable observed associations.
-- The Gaussian copula has no tail dependence.
+- For a bivariate Gaussian copula with non-degenerate pairwise latent
+  correlation \(|\rho|<1\), both asymptotic upper and lower tail-dependence
+  coefficients are zero. At the degenerate boundary \(\rho=1\), the two
+  uniform variables coincide and both coefficients are one. See
+  [Nelsen (2006)](references.md#dependence-and-copula-background).
 - The matrix separates dependence from the specified univariate marginals.
 
 Supported marginal types in a dependence group:
@@ -344,10 +348,10 @@ feedback interface.
 
 The following executable examples demonstrate the supported workflows:
 
-- [Independent sampling](../examples/sampling/ex2_independent_sampling.py)
-- [Gaussian copula dependence](../examples/sampling/ex3_gaussian_copula.py)
-- [Finite conditional scenarios (pipe failure)](../examples/sampling/ex4_conditional_scenarios.py)
-- [Static custom sampler](../examples/sampling/ex5_static_custom_sampler.py)
+- [Independent sampling](https://github.com/tomjanus/HydroForge/blob/main/examples/sampling/ex2_independent_sampling.py)
+- [Gaussian copula dependence](https://github.com/tomjanus/HydroForge/blob/main/examples/sampling/ex3_gaussian_copula.py)
+- [Finite conditional scenarios (pipe failure)](https://github.com/tomjanus/HydroForge/blob/main/examples/sampling/ex4_conditional_scenarios.py)
+- [Static custom sampler](https://github.com/tomjanus/HydroForge/blob/main/examples/sampling/ex5_static_custom_sampler.py)
 
 The pipe-failure example uses a generic failure state. A backend mapper must
 translate those generic values into simulator-specific pipes or components.
@@ -358,25 +362,38 @@ Established results and library contracts cited here:
 
 - Murray, Dunson, Carin, and Lucas (2013), "Bayesian Gaussian Copula Factor
   Models for Mixed Data," *Journal of the American Statistical Association*,
-  108(502), 656-665. Copulas separate marginal distributions from dependence;
-  latent Gaussian correlation for mixed continuous and ordinal data need not
-  equal observed correlation.
+  108(502), 656–665,
+  [DOI 10.1080/01621459.2012.762328](https://doi.org/10.1080/01621459.2012.762328).
+  Copulas separate marginal distributions from dependence; latent Gaussian
+  correlation for mixed continuous and ordinal data need not equal observed
+  correlation.
 - Iman and Conover (1982), "A Distribution-Free Approach to Inducing Rank
   Correlation Among Input Variables," *Communications in Statistics -
-  Simulation and Computation*, 11(3), 311-334. Rank reordering as a way to
-  induce dependence while retaining sampled marginals.
+  Simulation and Computation*, 11(3), 311–334,
+  [DOI 10.1080/03610918208812265](https://doi.org/10.1080/03610918208812265).
+  Rank reordering as a way to induce dependence while retaining sampled
+  marginals.
 - McKay, Beckman, and Conover (1979), "A Comparison of Three Methods for
   Selecting Values of Input Variables in the Analysis of Output from a Computer
-  Code," *Technometrics*, 21(2), 239-245. Foundational LHS reference.
+  Code," *Technometrics*, 21(2), 239–245,
+  [DOI 10.1080/00401706.1979.10489755](https://doi.org/10.1080/00401706.1979.10489755).
+  Foundational LHS reference.
 - Iooss and Prieur (2019), "Shapley effects for sensitivity analysis with
-  dependent inputs," *ESAIM: Proceedings and Surveys*. Attribution with
-  dependent inputs versus classical independent-input Sobol indices.
-- NIST/SEMATECH e-Handbook, "Populations and Sampling." Sample adequacy
-  depends on representativeness, sample size, population variability, and
-  desired precision.
-- SciPy quasi-Monte Carlo guide. Discrepancy, power-of-two Sobol sample sizes,
-  randomized replications, and conditions under which QMC can outperform
-  ordinary Monte Carlo.
-- SALib Sobol sampler documentation. Expanded Saltelli row counts and their use
+  correlated inputs: comparisons with Sobol’ indices, numerical estimation and
+  applications," *International Journal for Uncertainty Quantification*,
+  9(5), 493–514,
+  [DOI 10.1615/Int.J.UncertaintyQuantification.2019028372](https://doi.org/10.1615/Int.J.UncertaintyQuantification.2019028372).
+  Attribution with dependent inputs versus classical independent-input Sobol
+  indices.
+- NIST/SEMATECH e-Handbook, [“Choosing a Sampling Scheme”](https://www.itl.nist.gov/div898/handbook/ppc/section3/ppc332.htm)
+  and [“Selecting Sample Sizes”](https://www.itl.nist.gov/div898/handbook/ppc/section3/ppc333.htm).
+  Sampling plans should identify the estimand and account for precision,
+  variability, randomization/stratification, cost, and practicality; sample
+  sizes depend on the objective and assumptions rather than a universal count.
+- [SciPy quasi-Monte Carlo guide](https://docs.scipy.org/doc/scipy/reference/stats.qmc.html).
+  Discrepancy, power-of-two Sobol sample sizes, randomized replications, and
+  conditions under which QMC can outperform ordinary Monte Carlo.
+- [SALib Sobol sampler documentation](https://salib.readthedocs.io/en/latest/api/SALib.sample.html#SALib.sample.sobol.sample).
+  Expanded Saltelli row counts and their use
   with sensitivity estimators; this identifies the HydroForge truncation problem
   that the corrected `SobolSampler` avoids by not being a Saltelli design.

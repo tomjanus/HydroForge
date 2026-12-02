@@ -5,4 +5,4 @@ select = E,F,W,B,C
 # single-line `def f(): ...` stubs, which black deliberately collapses onto
 # one line. Ignoring these three is the documented black/flake8 setup.
 ignore = E203, W503, E704
-exclude = examples, build, dist, .git, __pycache__
+exclude = examples, build, dist, docs/_build, .git, __pycache__

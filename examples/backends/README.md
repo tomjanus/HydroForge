@@ -18,10 +18,23 @@ PYTHONPATH=src python examples/backends/backend_registry.py
 ```
 
 The examples use the optional solver packages only when their corresponding
-script is run. The project currently declares no optional-dependency extras for
-those solvers, so install TSNet, TSNetPlus, or PTSNet through your normal
-environment-management workflow if you want to run the corresponding script.
-WNTR is a core dependency.
+script is run. WNTR is a core dependency. TSNet and TSNetPlus are not declared
+as package extras and should be installed separately from their upstream
+repositories. The `ptsnet` extra installs the published PTSNET distribution:
+
+```bash
+pip install "hydroforge-tools[ptsnet]"
+```
+
+For a source checkout, use `pip install -e ".[ptsnet]"`. PTSNET selected
+interior-pipe outputs are a separate feature and require the
+[`tomjanus/ptsnet` development branch](https://github.com/tomjanus/ptsnet/tree/development),
+which exposes `add_pipe_output` and `interior_results`. Install that branch
+when using selected outputs:
+
+```bash
+pip install "git+https://github.com/tomjanus/ptsnet.git@development"
+```
 
 ## Examples
 
@@ -74,9 +87,14 @@ PYTHONPATH=src python examples/backends/tsnet_backend.py
 ### `ptsnet_backend.py`
 
 Selects PTSNet, applies `PTSNetConfig` to the PTSNet simulation settings, and
-runs the model through the HydroForge adapter. PTSNet has stricter Python and
-NumPy compatibility requirements; an unavailable or incompatible installation
-is reported cleanly.
+runs the model through the HydroForge adapter. An unavailable or incompatible
+installation is reported cleanly. The selected-output feature and its
+environment requirements are described in the
+[installation guide](../../docs/installation.md).
+
+This backend-registry example does not request selected pipe-interior output.
+The selected-output requirement applies to mappings that configure interior
+measurements, not to the package extra itself.
 
 ```bash
 PYTHONPATH=src python examples/backends/ptsnet_backend.py

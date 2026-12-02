@@ -99,9 +99,6 @@ Seeding does not change the `Scenario.id` contract. Use
 
 ## Current implementation limitations
 
-- `Stratum.__post_init__` is not defined on the class, so its intended
-  per-instance validation does not run. `StratifiedSampler` performs some
-  separate checks, but invalid stratum fields may still be accepted.
 - `StratifiedSampler` does not currently honor its configured base sampler's
   unit-space design; samples within strata use independent uniform draws.
 - `GibbsSampler` is a legacy name: it independently samples each parameter from
