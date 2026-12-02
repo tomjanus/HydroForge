@@ -56,18 +56,30 @@ need:
 | `wntr` | WNTR (core dependency) |
 | `tsnet` | `pip install "git+https://github.com/glorialulu/TSNet.git"` |
 | `tsnetplus` | `pip install "git+https://github.com/tomjanus/TSNetPlus.git"` |
-| `ptsnet` | `pip install "git+https://github.com/tomjanus/ptsnet.git@development"` |
+| `ptsnet` | `pip install "hydroforge-tools[ptsnet]"` |
 
 TSNet and TSNetPlus are installed directly from GitHub because PyPI does not
-allow direct URL requirements in published package metadata. `ptsnet` installs
-the package from PyPI. If code requests a transient backend whose package is
-missing, HydroForge explains which package is required and asks whether to
-install it. Installation happens only after an explicit `y` or `yes`; pressing
-Enter (or answering `n`) leaves the environment unchanged.
+allow direct URL requirements in published package metadata. The `ptsnet`
+extra installs the published PTSNET package. If code requests a transient
+backend whose package is missing, HydroForge explains which package is
+required and asks whether to install it. Installation happens only after an
+explicit `y` or `yes`; pressing Enter (or answering `n`) leaves the environment
+unchanged.
 
-PTSNET interior-pipe measurements require the `tomjanus/ptsnet` fork's
-`development` branch above. The released upstream PTSNET package may not expose
-`add_pipe_output`.
+PTSNET selected interior-pipe outputs require the `tomjanus/ptsnet` fork's
+`development` branch, which provides both `add_pipe_output` and
+`interior_results`. Install that branch when using selected outputs:
+
+```bash
+pip install "git+https://github.com/tomjanus/ptsnet.git@development"
+```
+
+HydroForge declares Python `>=3.10` and classifiers for Python 3.10–3.13. Its
+CI test matrix covers those versions; CI lint/type-check and package-build jobs
+run on Python 3.12. WNTR is a core dependency, and `pyproject.toml` declares
+`wntr>=1.0.0` in the current worktree. That metadata change is uncommitted.
+EPANET execution also requires a compatible native EPANET library available to
+WNTR.
 
 ## Quick start
 
@@ -253,6 +265,8 @@ currently use one configuration type for both scopes.
 The uncertain-model workflow, supported quantities, reproducibility rules,
 persistence format, and limitations are documented in
 [`docs/uncertainty-to-simulation.md`](docs/uncertainty-to-simulation.md).
+The complete [Sphinx documentation site](docs/index.md) includes installation,
+tutorials, how-to guides, theory, and API reference.
 Runnable examples are paired as
 [`WNTR Python`](examples/wntr_static_uncertainty.py) /
 [`WNTR notebook`](examples/wntr_static_uncertainty.ipynb) and
@@ -316,6 +330,10 @@ mypy .
 
 # Tests
 pytest
+
+# Documentation (from the repository root)
+python -m pip install -e '.[docs]'
+python -m sphinx -n -W --keep-going -b html docs docs/_build/html
 ```
 
 The CI workflow runs the same commands on Python 3.12 and builds the package.

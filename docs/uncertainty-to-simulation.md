@@ -2,12 +2,11 @@
 
 HydroForge connects a simulator-independent uncertainty specification to
 backend-specific mappings, deterministic sampling, model runs, and sensor
-measurements. The examples in `examples/` demonstrate the complete workflow:
-
-- [`wntr_static_uncertainty.py`](../examples/wntr_static_uncertainty.py) and its
-  [notebook](../examples/wntr_static_uncertainty.ipynb);
-- [`ptsnet_dynamic_uncertainty.py`](../examples/ptsnet_dynamic_uncertainty.py)
-  and its [notebook](../examples/ptsnet_dynamic_uncertainty.ipynb).
+measurements. The [WNTR static](tutorials/simulation-examples.md#wntr-static-uncertainty)
+and [PTSNET dynamic](tutorials/simulation-examples.md#ptsnet-dynamic-uncertainty)
+pages provide repository-root commands, linked
+[scripts](https://github.com/tomjanus/HydroForge/tree/main/examples), notebooks,
+requirements, and results interpretation.
 
 ## 1. Define uncertainty and sensors
 
@@ -20,7 +19,7 @@ saves use version 3.0.
 ```python
 specification = UncertaintySpecification.from_dict(
     {
-        "schema_version": "2.0",
+        "schema_version": "3.0",
         "parameters": {
             "pipe_diameter": {
                 "nominal_value": 0.30,
@@ -56,8 +55,8 @@ specification = UncertaintySpecification.from_dict(
 ```
 
 `$parameter` references are resolved from each sampled scenario before sensor
-construction. Version 1.0 specifications without sensor locations remain
-loadable; saving a loaded specification writes version 2.0. A version 1.0
+construction. Versions 1.0 and 2.0 remain loadable; canonical saves write
+version 3.0. A version 1.0
 document that still embeds `SensorDefinition.location` is rejected with
 migration guidance. Parameter values use model-native units; there is no
 automatic unit conversion.
@@ -174,11 +173,22 @@ interior requests, sensor definitions, deterministic sensor seeds, and
 provenance without applying sampled parameters twice. Simulation output files
 are separate from the model artifact and manifest.
 
-PTSNET and TSNetPlus require their optional solver dependencies. PTSNET
-interior capture specifically requires the
+PTSNET and TSNetPlus require their optional solver dependencies. The PTSNET
+extra installs the published PTSNET distribution, while selected interior
+capture specifically requires the
 [`tomjanus/ptsnet` development branch](https://github.com/tomjanus/ptsnet/tree/development),
 which provides `add_pipe_output` and `interior_results`. Without that API the
 mapper fails with an actionable compatibility error.
+
+The updated source checkout has both required APIs, and the PTSNET module
+imported in the latest NumPy 2.2.6 scratch attempt; this did not complete a
+simulation. The run stopped before simulation because PTSNET requested
+`wntr/epanet/Linux/libepanet.so`, absent from installed WNTR 1.5.0 (which has
+`libepanet/linux-x64/libepanet2.so`). The default project environment also has
+an incompatible NumPy 2.5.4 / Numba 0.61.2 combination. No successful PTSNET
+run or verified repair is claimed. See the detailed
+[simulation-example status](tutorials/simulation-examples.md#current-execution-status-and-limitations)
+and [installation requirements](installation.md).
 
 ## Limitations
 
