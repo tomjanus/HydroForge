@@ -80,9 +80,7 @@ def test_tutorial_runs_generic_model_mapper_workflow():
 
 def _load_tutorial_module():
     path = _repo_root() / "examples" / "tutorials" / "user_defined_model.py"
-    spec = importlib.util.spec_from_file_location(
-        "user_defined_model_tutorial", path
-    )
+    spec = importlib.util.spec_from_file_location("user_defined_model_tutorial", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -113,8 +111,6 @@ def test_tutorial_generic_model_mapper_applies_scenario_gain_to_custom_input():
         )
         result = instance.run()
         expected_output = float(scenario.values["gain"]) * 7.0
-        assert result.raw_results["output"] == pytest.approx(
-            expected_output, abs=1e-5
-        )
+        assert result.raw_results["output"] == pytest.approx(expected_output, abs=1e-5)
 
     assert baseline == baseline_before
