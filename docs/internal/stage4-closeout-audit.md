@@ -34,7 +34,7 @@ The GitHub records were checked:
 | Static custom-design protocol (#77) | `src/hydroforge/sampling/protocol.py`; `tests/test_static_sampling_design.py` | `examples/sampling/ex5_static_custom_sampler.py`; sampling guide | `e7e0d73`, `137f4fe`, `f6ca2a7`, `4d2b039` | complete | Programmatic static designs only; no plugin loading or adaptive simulator feedback. |
 | Mixed-strategy group validation (#78) | `strategies.py`; `tests/test_mixed_strategy_group_validation.py`, `test_stage4_review_regression.py` | Sampling guide | `cfeb81c`, `92afa6b`, `4d2b039` | complete | Child designs join by row and do not themselves apply a dependence matrix or promise whole-design properties. |
 | Gibbs sampler deprecation (#79) | `strategies.py`; `tests/test_gibbs_sampler_deprecation.py`, `test_sampling_strategies.py` | Sampling guide | `5497a2a`, `4d2b039` | complete | Retained for compatibility; it independently resamples marginals and is not Gibbs sampling/MCMC. |
-| Sampling and objective guidance (#80) | Documentation; statistical implementation limits cross-checked against source/tests above | `docs/sampling-strategies.md`, `docs/uncertainty-to-simulation.md`, `docs/theory.md`, `docs/how-to.md` | `3e1c77d`, `695464c`, `b2cc656`; current revision is uncommitted | complete | Sampling designs are documented; sensitivity estimation, calibration, rare-event algorithms, and adaptive feedback remain outside HydroForge. |
+| Sampling and objective guidance (#80) | Documentation; statistical implementation limits cross-checked against source/tests above | `docs/sampling-strategies.md`, `docs/uncertainty-to-simulation.md`, `docs/theory.md`, `docs/how-to.md` | `3e1c77d`, `695464c`, `b2cc656`; current revision is committed in this branch | complete | Sampling designs are documented; sensitivity estimation, calibration, rare-event algorithms, and adaptive feedback remain outside HydroForge. |
 | Executable sampling examples (#81) | `tests/test_stage4_examples.py` runs four scripts as subprocesses | `examples/sampling/ex2_independent_sampling.py` through `ex5_static_custom_sampler.py`; sampling guide | `e87d514`, `1864bd4`, `4d2b039` | complete | Examples are small demonstrations, not sample-budget recommendations or scientific validation. |
 | Sensitivity-index estimation, calibration, adaptive sampling | No such public implementation or tests in this scope | Boundaries and external-workflow guidance in theory/how-to pages | None | not implemented | HydroForge generates scenarios and maps models; it does not calculate indices, fit parameters to observations, or reactively choose new samples. |
 | Standalone Stage 4 proposal approval | No approval record was identified in the PR review metadata | Internal audit only | None | not verified | PR review list is empty and `reviewDecision` is blank; approval must not be inferred. |
@@ -59,12 +59,12 @@ replacement for the unchecked GitHub acceptance boxes or an approval record.
   recommends Conda to manage dependencies such as OpenMPI. This is an upstream
   reference environment, not a verified HydroForge compatibility matrix;
   Python 3.9 differs from HydroForge's declared `>=3.10` range.
-- `pyproject.toml` declares `wntr>=1.0.0` and provides a `[docs]` extra in the
-  current worktree. These packaging edits are present but uncommitted.
+- `pyproject.toml` declares `wntr>=1.0.0` and provides a `[docs]` extra in
+  this branch. These packaging edits are committed in this branch.
 - The exact warnings-as-errors build command documented for use returned
   successfully with Sphinx 9.1.1 and no warnings. The assigned user-defined
   tutorial ran; the WNTR static example ran and saved its figure; 90 focused
   Stage 4/example/specification tests passed.
 - `.github/workflows/ci.yml` contains a docs job and `.no-mistakes.yaml`
-  contains a docs-build gate in the current worktree. Both are uncommitted. The
+  contains a docs-build gate in this branch. Both are committed in this branch. The
   local strict docs build is verified above; no remote CI result is claimed.

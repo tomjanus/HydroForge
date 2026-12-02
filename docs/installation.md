@@ -7,9 +7,9 @@ Python 3.10 through 3.13. The current CI test matrix covers those four Python
 versions; the lint/type-check and package-build jobs use Python 3.12.
 
 WNTR is a core dependency with the approved minimum version `wntr>=1.0.0`.
-The current worktree's `pyproject.toml` declares that minimum, and provides a
+This branch's `pyproject.toml` declares that minimum, and provides a
 `[docs]` extra for documentation dependencies. These packaging changes are
-present in the worktree but uncommitted; no remote CI result is implied.
+committed in this branch; no remote CI result is implied.
 HydroForge does not bundle an EPANET native library. EPANET execution depends
 on WNTR finding a compatible native library installation.
 
@@ -106,5 +106,5 @@ python -m sphinx -n -W --keep-going -b html docs docs/_build/html
 ```
 
 The documentation extra supplies Sphinx, MyST, and the Read the Docs theme.
-The `[docs]` extra is present in `pyproject.toml` in the current worktree; that
-packaging change is uncommitted.
+The `[docs]` extra is present in `pyproject.toml` in this branch; that
+packaging change is committed.

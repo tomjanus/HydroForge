@@ -77,7 +77,7 @@ pip install "git+https://github.com/tomjanus/ptsnet.git@development"
 HydroForge declares Python `>=3.10` and classifiers for Python 3.10–3.13. Its
 CI test matrix covers those versions; CI lint/type-check and package-build jobs
 run on Python 3.12. WNTR is a core dependency, and `pyproject.toml` declares
-`wntr>=1.0.0` in the current worktree. That metadata change is uncommitted.
+`wntr>=1.0.0` in this branch.
 EPANET execution also requires a compatible native EPANET library available to
 WNTR.
 
