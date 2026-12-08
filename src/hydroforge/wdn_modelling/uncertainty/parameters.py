@@ -17,7 +17,7 @@ from typing import (
 
 import wntr
 from wntr.network.base import LinkStatus
-from wntr.network.elements import Junction, Pipe, Valve
+from wntr.network.elements import Junction, Pipe, Tank, Valve
 
 WNTRParameterProperty: TypeAlias = Literal[
     "diameter",
@@ -26,6 +26,7 @@ WNTRParameterProperty: TypeAlias = Literal[
     "base_demand",
     "valve_setting",
     "initial_status",
+    "initial_level",
 ]
 
 _PIPE_PROPERTIES = frozenset({"diameter", "diameter_multiplier", "roughness"})
@@ -33,6 +34,7 @@ _SUPPORTED_PROPERTIES = _PIPE_PROPERTIES | {
     "base_demand",
     "valve_setting",
     "initial_status",
+    "initial_level",
 }
 _CONTINUOUS_VALVE_TYPES = frozenset({"PRV", "PSV", "FCV", "TCV"})
 _SUPPORTED_VALVE_TYPES = _CONTINUOUS_VALVE_TYPES | {"GPV", "PBV"}
@@ -92,7 +94,7 @@ class ParameterApplicationReport:
 @dataclass(frozen=True, slots=True)
 class _PreparedOperation:
     binding: WNTRParameterBinding
-    target: Pipe | Junction | Valve
+    target: Pipe | Junction | Tank | Valve
     old_value: object
     realized_value: object
     new_value: object
@@ -219,6 +221,20 @@ class WNTRParameterAdapter:
                     value_path,
                 )
                 new_value = realized_value
+            elif binding.property == "initial_level":
+                realized_value = self._coerce_realized_value(
+                    realized_values[binding.parameter_key],
+                    value_path,
+                )
+                tank = cast(Tank, target)
+                if not tank.min_level <= realized_value <= tank.max_level:
+                    raise ParameterApplicationError(
+                        value_path,
+                        "initial tank level must be between "
+                        f"{tank.min_level} and {tank.max_level} inclusive "
+                        "(in model-native units)",
+                    )
+                new_value = realized_value
             else:
                 realized_value = self._coerce_realized_value(
                     realized_values[binding.parameter_key],
@@ -275,7 +291,7 @@ class WNTRParameterAdapter:
         model: wntr.network.WaterNetworkModel,
         binding: WNTRParameterBinding,
         path: str,
-    ) -> Pipe | Junction | Valve:
+    ) -> Pipe | Junction | Tank | Valve:
         component_id = binding.component_id
         if binding.property == "valve_setting":
             if component_id in model.valve_name_list:
@@ -291,6 +307,28 @@ class WNTRParameterAdapter:
                 raise ParameterApplicationError(
                     f"{path}.component_id",
                     f"{component_id!r} is a {type(component).__name__}, expected Valve",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property == "initial_level":
+            if component_id in model.tank_name_list:
+                return model.get_node(component_id)
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, "
+                    "expected Tank",
+                )
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, "
+                    "expected Tank",
                 )
             raise ParameterApplicationError(
                 f"{path}.component_id",
@@ -350,7 +388,7 @@ class WNTRParameterAdapter:
 
     @staticmethod
     def _read_value(
-        target: Pipe | Junction | Valve,
+        target: Pipe | Junction | Tank | Valve,
         property_name: WNTRParameterProperty,
     ) -> object:
         if property_name in {"diameter", "diameter_multiplier"}:
@@ -369,6 +407,9 @@ class WNTRParameterAdapter:
         if property_name == "valve_setting":
             assert isinstance(target, Valve)
             return WNTRParameterAdapter._read_valve_setting(target)
+        if property_name == "initial_level":
+            assert isinstance(target, Tank)
+            return float(target.init_level)
         assert isinstance(target, Junction)
         return float(target.demand_timeseries_list[0].base_value)
 
@@ -499,6 +540,9 @@ class WNTRParameterAdapter:
         elif property_name == "roughness":
             assert isinstance(target, Pipe)
             target.roughness = value
+        elif property_name == "initial_level":
+            assert isinstance(target, Tank)
+            target.init_level = value
         else:
             assert isinstance(target, Junction)
             target.demand_timeseries_list[0].base_value = value
