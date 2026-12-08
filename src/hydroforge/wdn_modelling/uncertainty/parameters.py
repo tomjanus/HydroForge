@@ -17,7 +17,7 @@ from typing import (
 
 import wntr
 from wntr.network.base import LinkStatus
-from wntr.network.elements import Junction, Pipe, Tank, Valve
+from wntr.network.elements import Junction, Pipe, Pump, Tank, Valve
 
 WNTRParameterProperty: TypeAlias = Literal[
     "diameter",
@@ -25,6 +25,7 @@ WNTRParameterProperty: TypeAlias = Literal[
     "roughness",
     "base_demand",
     "valve_setting",
+    "pump_speed",
     "initial_status",
     "initial_level",
 ]
@@ -33,6 +34,7 @@ _PIPE_PROPERTIES = frozenset({"diameter", "diameter_multiplier", "roughness"})
 _SUPPORTED_PROPERTIES = _PIPE_PROPERTIES | {
     "base_demand",
     "valve_setting",
+    "pump_speed",
     "initial_status",
     "initial_level",
 }
@@ -55,7 +57,12 @@ class ParameterApplicationError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class WNTRParameterBinding:
-    """Bind one WNTR component property to a named realized parameter value."""
+    """Bind one WNTR component property to a named realized parameter value.
+
+    ``pump_speed`` sets the WNTR pump speed time-series base value. Initial
+    link statuses set the model input only. Existing WNTR control rules are
+    left unchanged and may override an initial status during simulation.
+    """
 
     component_id: str
     property: WNTRParameterProperty
@@ -94,7 +101,7 @@ class ParameterApplicationReport:
 @dataclass(frozen=True, slots=True)
 class _PreparedOperation:
     binding: WNTRParameterBinding
-    target: Pipe | Junction | Tank | Valve
+    target: Pipe | Pump | Junction | Tank | Valve
     old_value: object
     realized_value: object
     new_value: object
@@ -218,8 +225,19 @@ class WNTRParameterAdapter:
             elif binding.property == "initial_status":
                 realized_value = self._validate_initial_status(
                     realized_values[binding.parameter_key],
+                    cast(Pipe | Pump | Valve, target),
                     value_path,
                 )
+                new_value = realized_value
+            elif binding.property == "pump_speed":
+                realized_value = self._coerce_realized_value(
+                    realized_values[binding.parameter_key],
+                    value_path,
+                )
+                if realized_value < 0.0:
+                    raise ParameterApplicationError(
+                        value_path, "pump speed must be non-negative"
+                    )
                 new_value = realized_value
             elif binding.property == "initial_level":
                 realized_value = self._coerce_realized_value(
@@ -260,15 +278,21 @@ class WNTRParameterAdapter:
         return prepared
 
     @staticmethod
-    def _validate_initial_status(value: object, path: str) -> str:
+    def _validate_initial_status(
+        value: object, target: Pipe | Pump | Valve, path: str
+    ) -> str:
+        supported_statuses = {"OPEN", "CLOSED"}
+        if isinstance(target, Valve):
+            supported_statuses.add("ACTIVE")
+            expected = "'OPEN', 'CLOSED', or 'ACTIVE'"
+        else:
+            expected = "'OPEN' or 'CLOSED'"
         if not isinstance(value, str):
-            raise ParameterApplicationError(
-                path, "initial status must be 'OPEN' or 'CLOSED'"
-            )
+            raise ParameterApplicationError(path, f"initial status must be {expected}")
         status = value.strip().upper()
-        if status not in {"OPEN", "CLOSED"}:
+        if status not in supported_statuses:
             raise ParameterApplicationError(
-                path, f"invalid initial status {value!r}; expected 'OPEN' or 'CLOSED'"
+                path, f"invalid initial status {value!r}; expected {expected}"
             )
         return status
 
@@ -291,7 +315,7 @@ class WNTRParameterAdapter:
         model: wntr.network.WaterNetworkModel,
         binding: WNTRParameterBinding,
         path: str,
-    ) -> Pipe | Junction | Tank | Valve:
+    ) -> Pipe | Pump | Junction | Tank | Valve:
         component_id = binding.component_id
         if binding.property == "valve_setting":
             if component_id in model.valve_name_list:
@@ -307,6 +331,26 @@ class WNTRParameterAdapter:
                 raise ParameterApplicationError(
                     f"{path}.component_id",
                     f"{component_id!r} is a {type(component).__name__}, expected Valve",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property == "pump_speed":
+            if component_id in model.pump_name_list:
+                return model.get_link(component_id)
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
+                )
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
                 )
             raise ParameterApplicationError(
                 f"{path}.component_id",
@@ -335,7 +379,29 @@ class WNTRParameterAdapter:
                 f"unknown WNTR component {component_id!r}",
             )
 
-        if binding.property in _PIPE_PROPERTIES or binding.property == "initial_status":
+        if binding.property == "initial_status":
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                if isinstance(component, (Pipe, Pump, Valve)):
+                    return component
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pipe, "
+                    "Pump, or Valve",
+                )
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pipe, "
+                    "Pump, or Valve",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property in _PIPE_PROPERTIES:
             if component_id in model.pipe_name_list:
                 return model.get_link(component_id)
             if component_id in model.link_name_list:
@@ -388,7 +454,7 @@ class WNTRParameterAdapter:
 
     @staticmethod
     def _read_value(
-        target: Pipe | Junction | Tank | Valve,
+        target: Pipe | Pump | Junction | Tank | Valve,
         property_name: WNTRParameterProperty,
     ) -> object:
         if property_name in {"diameter", "diameter_multiplier"}:
@@ -396,17 +462,19 @@ class WNTRParameterAdapter:
         if property_name == "roughness":
             return float(target.roughness)
         if property_name == "initial_status":
-            assert isinstance(target, Pipe)
+            assert isinstance(target, (Pipe, Pump, Valve))
             status = target.initial_status
             if status == LinkStatus.Open:
                 return "OPEN"
             if status == LinkStatus.Closed:
                 return "CLOSED"
             return str(status).strip().upper()
-            # normalize OPENED? WNTR uses Open; return OPEN/CLOSED
         if property_name == "valve_setting":
             assert isinstance(target, Valve)
             return WNTRParameterAdapter._read_valve_setting(target)
+        if property_name == "pump_speed":
+            assert isinstance(target, Pump)
+            return float(target.speed_timeseries.base_value)
         if property_name == "initial_level":
             assert isinstance(target, Tank)
             return float(target.init_level)
@@ -528,12 +596,17 @@ class WNTRParameterAdapter:
             else:
                 raise ValueError(f"Unsupported WNTR valve type {valve_type!r}")
         elif property_name == "initial_status":
-            assert isinstance(target, Pipe)
-            status_values = {
-                "OPEN": LinkStatus.Open,
-                "CLOSED": LinkStatus.Closed,
-            }
+            assert isinstance(target, (Pipe, Pump, Valve))
+            status_values = {"CLOSED": LinkStatus.Closed}
+            if isinstance(target, Valve):
+                status_values["OPEN"] = LinkStatus.Opened
+                status_values["ACTIVE"] = LinkStatus.Active
+            else:
+                status_values["OPEN"] = LinkStatus.Open
             target.initial_status = status_values[str(value)]
+        elif property_name == "pump_speed":
+            assert isinstance(target, Pump)
+            target.speed_timeseries.base_value = value
         elif property_name in {"diameter", "diameter_multiplier"}:
             assert isinstance(target, Pipe)
             target.diameter = value
