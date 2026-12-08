@@ -432,3 +432,70 @@ def test_wntr_mapper_run_preserves_raw_results_and_provenance():
     assert result.provenance["scenario_id"] == "scenario"
     assert result.provenance["metadata"] == {"effective_seed": 5}
     assert "sensor_seeds" in result.provenance
+
+
+def test_pump_and_valve_states_and_settings_map_to_isolated_models():
+    from wntr.network.base import LinkStatus
+    from wntr.network.controls import Control, ControlAction, SimTimeCondition
+
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model()
+    model.add_junction("J2", base_demand=1.0, elevation=10.0)
+    model.add_curve("pump_curve", "HEAD", [(0.0, 20.0), (1.0, 10.0)])
+    model.add_pump(
+        "PU1", "R1", "J1", pump_type="HEAD", pump_parameter="pump_curve", speed=1.0
+    )
+    model.add_valve("V1", "J1", "J2", valve_type="PRV", initial_setting=5.0)
+    model.add_control(
+        "close_pump_at_one_hour",
+        Control(
+            SimTimeCondition(model, "=", 3600),
+            ControlAction(model.get_link("PU1"), "status", LinkStatus.Closed),
+        ),
+    )
+    original_control = str(model.get_control("close_pump_at_one_hour"))
+    mapper = WNTRModelMapper(
+        parameter_bindings=[
+            WNTRParameterBinding("PU1", "pump_speed", "speed"),
+            WNTRParameterBinding("PU1", "initial_status", "pump_status"),
+            WNTRParameterBinding("V1", "initial_status", "valve_status"),
+            WNTRParameterBinding("V1", "valve_setting", "setting"),
+        ]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+    uncertain_model = mapper.map(specification, model)
+
+    def realize(scenario_id, speed, pump_status, valve_status, setting):
+        return uncertain_model.realize(
+            Scenario(
+                values={
+                    "speed": speed,
+                    "pump_status": pump_status,
+                    "valve_status": valve_status,
+                    "setting": setting,
+                },
+                id=scenario_id,
+            )
+        ).model
+
+    first = realize("first", 1.5, "CLOSED", "CLOSED", 15.0)
+    second = realize("second", 0.5, "OPEN", "ACTIVE", 10.0)
+
+    assert first is not second
+    assert first.get_link("PU1").speed_timeseries.base_value == pytest.approx(1.5)
+    assert first.get_link("PU1").initial_status == LinkStatus.Closed
+    assert first.get_link("V1").initial_status == LinkStatus.Closed
+    assert first.get_link("V1").initial_setting == pytest.approx(15.0)
+    assert second.get_link("PU1").speed_timeseries.base_value == pytest.approx(0.5)
+    assert second.get_link("PU1").initial_status == LinkStatus.Open
+    assert second.get_link("V1").initial_status == LinkStatus.Active
+    assert second.get_link("V1").initial_setting == pytest.approx(10.0)
+    assert model.get_link("PU1").speed_timeseries.base_value == pytest.approx(1.0)
+    assert model.get_link("PU1").initial_status == LinkStatus.Open
+    assert model.get_link("V1").initial_status == LinkStatus.Active
+    assert str(first.get_control("close_pump_at_one_hour")) == original_control
+    assert str(second.get_control("close_pump_at_one_hour")) == original_control
+    assert str(model.get_control("close_pump_at_one_hour")) == original_control
