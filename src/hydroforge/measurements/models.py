@@ -56,8 +56,8 @@ class PerfectSensor(Sensor):
     """A sensor that returns the exact input without error."""
 
     def measure(self, y: T) -> T:
-        if isinstance(y, float):
-            return float(y)
+        if isinstance(y, (int, float)):
+            return y
         if isinstance(y, (np.ndarray, pd.DataFrame, pd.Series)):
             return y
         raise TypeError(f"Unsupported type {type(y)}")
@@ -285,30 +285,25 @@ class DriftSensor(Sensor):
 
     def measure(self, y: T) -> T:
         """Return the measurement with elapsed-time drift applied."""
-        if isinstance(y, pd.Series):
-            time_values = pd.to_numeric(pd.Series(list(y.index)), errors="coerce")
-            if time_values.isna().all():
-                elapsed = np.arange(len(y), dtype=float)
-            else:
-                elapsed = time_values.to_numpy(dtype=float) - float(
-                    time_values.to_numpy(dtype=float)[0]
+        if isinstance(y, (pd.Series, pd.DataFrame)):
+            if isinstance(y.index, pd.DatetimeIndex):
+                elapsed = (
+                    (y.index - y.index[0]).total_seconds().to_numpy(dtype=float)
+                    if len(y.index)
+                    else np.empty(0, dtype=float)
                 )
+            else:
+                time_values = pd.to_numeric(pd.Series(list(y.index)), errors="coerce")
+                if time_values.isna().all():
+                    elapsed = np.arange(len(y), dtype=float)
+                else:
+                    numeric_times = time_values.to_numpy(dtype=float)
+                    elapsed = numeric_times - numeric_times[0]
             series_bias = self.current_offset + self.offset_rate * elapsed
             if len(series_bias) > 0:
                 self.current_offset = float(series_bias[-1])
-            return y + pd.Series(series_bias, index=y.index)
-
-        if isinstance(y, pd.DataFrame):
-            time_values = pd.to_numeric(pd.Series(list(y.index)), errors="coerce")
-            if time_values.isna().all():
-                elapsed = np.arange(len(y), dtype=float)
-            else:
-                elapsed = time_values.to_numpy(dtype=float) - float(
-                    time_values.to_numpy(dtype=float)[0]
-                )
-            series_bias = self.current_offset + self.offset_rate * elapsed
-            if len(series_bias) > 0:
-                self.current_offset = float(series_bias[-1])
+            if isinstance(y, pd.Series):
+                return y + pd.Series(series_bias, index=y.index)
             return y.add(series_bias, axis=0)
 
         if isinstance(y, np.ndarray):

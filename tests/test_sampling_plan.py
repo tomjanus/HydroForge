@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from hydroforge.sampling import (
+    DeterministicHashGenerator,
     SamplingPlan,
     SamplingStrategy,
     Scenario,
@@ -278,3 +279,48 @@ def test_generate_with_stored_spec():
     plan = SamplingPlan(spec, seed=1)
     scenarios = list(plan.generate(n=6))
     assert len(scenarios) == 6
+
+
+def test_instance_hash_generator_uses_each_generated_scenario_values():
+    spec = _spec()
+    generator = DeterministicHashGenerator(
+        scenario={"construction_time_values": True},
+        prefix="realization",
+        hash_len=7,
+    )
+    plan = SamplingPlan(seed=12, id_generator=generator)
+
+    scenarios = list(plan.generate(spec, n=8))
+
+    assert len({scenario.id for scenario in scenarios}) > 1
+    for scenario in scenarios:
+        expected_id = DeterministicHashGenerator(
+            scenario=scenario.values, prefix="realization", hash_len=7
+        ).generate()
+        assert scenario.id == expected_id
+        assert scenario.id.startswith("realization-")
+        assert len(scenario.id.removeprefix("realization-")) == 7
+
+    replay = list(
+        SamplingPlan(
+            seed=12,
+            id_generator=DeterministicHashGenerator(
+                scenario={}, prefix="realization", hash_len=7
+            ),
+        ).generate(spec, n=8)
+    )
+    assert [(scenario.values, scenario.id) for scenario in replay] == [
+        (scenario.values, scenario.id) for scenario in scenarios
+    ]
+
+
+def test_class_hash_generator_still_hashes_generated_scenario_values():
+    scenarios = list(
+        SamplingPlan(seed=12, id_generator=DeterministicHashGenerator).generate(
+            _spec(), n=4
+        )
+    )
+
+    for scenario in scenarios:
+        expected_id = DeterministicHashGenerator(scenario=scenario.values).generate()
+        assert scenario.id == expected_id
