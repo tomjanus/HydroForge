@@ -348,35 +348,56 @@ class WNTRParameterAdapter:
             pattern_timestep = float(time_options.pattern_timestep)
             hydraulic_timestep = float(time_options.hydraulic_timestep)
             pattern_start = float(time_options.pattern_start)
+            report_timestep = time_options.report_timestep
+            numeric_report_timestep = (
+                None
+                if isinstance(report_timestep, str) and report_timestep.upper() == "ALL"
+                else float(report_timestep)
+            )
         except (TypeError, ValueError, OverflowError) as exc:
             raise ParameterApplicationError(
                 path, "WNTR simulation time settings must be finite numeric values"
             ) from exc
 
-        if not all(
-            isfinite(seconds)
-            for seconds in (
-                duration,
-                pattern_timestep,
-                hydraulic_timestep,
-                pattern_start,
+        if isinstance(report_timestep, str) and report_timestep.upper() != "ALL":
+            raise ParameterApplicationError(
+                path,
+                'WNTR report timestep must be an integer number of seconds or "ALL"',
             )
-        ):
+        numeric_settings = [
+            duration,
+            pattern_timestep,
+            hydraulic_timestep,
+            pattern_start,
+        ]
+        if numeric_report_timestep is not None:
+            numeric_settings.append(numeric_report_timestep)
+        if not all(isfinite(seconds) for seconds in numeric_settings):
             raise ParameterApplicationError(
                 path, "WNTR simulation time settings must be finite"
             )
+
+        # WNTRSimulator._setup_sim_options lowers the effective hydraulic
+        # timestep when report_timestep is smaller than the configured value.
+        effective_hydraulic_timestep = hydraulic_timestep
+        if (
+            numeric_report_timestep is not None
+            and numeric_report_timestep < hydraulic_timestep
+        ):
+            effective_hydraulic_timestep = numeric_report_timestep
+
         if duration <= 0.0:
             raise ParameterApplicationError(
                 path,
                 "simulation duration must be positive to validate a complete demand profile",
             )
-        if pattern_timestep <= 0.0 or hydraulic_timestep <= 0.0:
+        if pattern_timestep <= 0.0 or effective_hydraulic_timestep <= 0.0:
             raise ParameterApplicationError(
                 path, "WNTR pattern and hydraulic timesteps must be positive"
             )
 
         def aligns_to_hydraulic_timestep(seconds: float) -> bool:
-            ratio = seconds / hydraulic_timestep
+            ratio = seconds / effective_hydraulic_timestep
             return isclose(ratio, round(ratio), rel_tol=0.0, abs_tol=1e-9)
 
         if not aligns_to_hydraulic_timestep(pattern_timestep):
@@ -393,14 +414,19 @@ class WNTRParameterAdapter:
                 path, "WNTR pattern start must align with the hydraulic timestep"
             )
 
-        multipliers = model.get_pattern(value).multipliers
+        pattern = model.get_pattern(value)
+        multipliers = pattern.multipliers
+        if len(multipliers) == 0:
+            raise ParameterApplicationError(
+                path, f"demand profile {value!r} must contain at least one multiplier"
+            )
         expected_length = ceil(duration / pattern_timestep)
-        if len(multipliers) != expected_length:
+        if not pattern.wrap and len(multipliers) < expected_length:
             raise ParameterApplicationError(
                 path,
-                f"demand profile {value!r} has {len(multipliers)} multipliers; "
-                f"expected {expected_length} for the configured simulation duration "
-                "and pattern timestep",
+                f"non-wrapping demand profile {value!r} has {len(multipliers)} "
+                f"multipliers; expected at least {expected_length} to cover the "
+                "simulation duration and pattern timestep",
             )
         for index, multiplier in enumerate(multipliers):
             try:

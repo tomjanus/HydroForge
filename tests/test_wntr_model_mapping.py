@@ -646,6 +646,94 @@ def test_sampling_plan_dependence_and_design_weights_survive_wntr_mapping():
         ].base_value == pytest.approx(3.0 * scenario.values["correlated_factor"])
 
 
+def test_profile_alignment_uses_effective_wntr_hydraulic_timestep():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_demand_profiles()
+    model.options.time.duration = 3600
+    model.options.time.pattern_timestep = 900
+    model.options.time.hydraulic_timestep = 3600
+    model.options.time.report_timestep = 900
+    model.add_pattern("quarter_hour", [1.0, 0.9, 0.8, 0.7])
+    mapper = WNTRModelMapper(
+        parameter_bindings=[WNTRParameterBinding("J1", "demand_profile", "profile")]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+
+    realized = (
+        mapper.map(specification, model)
+        .realize(Scenario(values={"profile": "quarter_hour"}, id="quarter-hour"))
+        .model
+    )
+
+    assert (
+        realized.get_node("J1").demand_timeseries_list[0].pattern_name == "quarter_hour"
+    )
+    assert list(realized.get_pattern("quarter_hour").multipliers) == [
+        1.0,
+        0.9,
+        0.8,
+        0.7,
+    ]
+
+
+def test_wrapped_daily_demand_profile_can_cover_a_two_day_simulation():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_demand_profiles()
+    model.options.time.duration = 48 * 3600
+    model.options.time.pattern_timestep = 3600
+    model.options.time.hydraulic_timestep = 3600
+    model.options.time.report_timestep = 3600
+    daily_multipliers = [1.0 + hour / 24 for hour in range(24)]
+    model.add_pattern("daily", daily_multipliers)
+    mapper = WNTRModelMapper(
+        parameter_bindings=[WNTRParameterBinding("J1", "demand_profile", "profile")]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+
+    realized = (
+        mapper.map(specification, model)
+        .realize(Scenario(values={"profile": "daily"}, id="daily-profile"))
+        .model
+    )
+    pattern = realized.get_pattern("daily")
+
+    assert realized.get_node("J1").demand_timeseries_list[0].pattern_name == "daily"
+    assert pattern.wrap is True
+    assert list(pattern.multipliers) == pytest.approx(daily_multipliers)
+    assert pattern.at(0) == pytest.approx(pattern.at(24 * 3600))
+    assert pattern.at(0) == pytest.approx(pattern.at(48 * 3600))
+
+
+def test_non_wrapping_demand_profile_must_cover_the_simulation_horizon():
+    from hydroforge.wdn_modelling.uncertainty.parameters import (
+        ParameterApplicationError,
+        WNTRParameterAdapter,
+        WNTRParameterBinding,
+    )
+
+    model = _make_model_with_demand_profiles()
+    model.options.time.duration = 48 * 3600
+    model.options.time.pattern_timestep = 3600
+    model.options.time.hydraulic_timestep = 3600
+    model.options.time.report_timestep = 3600
+    model.add_pattern("one_day", [1.0] * 24)
+    model.get_pattern("one_day").wrap = False
+    adapter = WNTRParameterAdapter(
+        [WNTRParameterBinding("J1", "demand_profile", "profile")]
+    )
+
+    with pytest.raises(
+        ParameterApplicationError, match="cover the simulation duration"
+    ):
+        adapter.apply(model, {"profile": "one_day"})
+
+
 def test_scenario_selects_a_complete_named_demand_profile():
     from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
 
@@ -702,7 +790,8 @@ def test_invalid_demand_profile_length_and_multiplier_fail_atomically():
     )
 
     model = _make_model_with_demand_profiles()
-    model.add_pattern("too_long", [1.0, 0.5, 0.25])
+    model.add_pattern("too_short", [1.0])
+    model.get_pattern("too_short").wrap = False
     adapter = WNTRParameterAdapter(
         [
             WNTRParameterBinding("J1", "base_demand_multiplier", "scale"),
@@ -711,8 +800,8 @@ def test_invalid_demand_profile_length_and_multiplier_fail_atomically():
     )
     demand = model.get_node("J1").demand_timeseries_list[0]
 
-    with pytest.raises(ParameterApplicationError, match="expected 2"):
-        adapter.apply(model, {"scale": 2.0, "profile": "too_long"})
+    with pytest.raises(ParameterApplicationError, match="expected at least 2"):
+        adapter.apply(model, {"scale": 2.0, "profile": "too_short"})
     assert demand.base_value == pytest.approx(2.0)
     assert demand.pattern_name == "baseline"
 
