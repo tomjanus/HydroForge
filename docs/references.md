@@ -37,6 +37,14 @@
   stated assumptions.
   [https://www.itl.nist.gov/div898/handbook/ppc/section3/ppc333.htm](https://www.itl.nist.gov/div898/handbook/ppc/section3/ppc333.htm)
 
+## Water-distribution-system uncertainty
+
+- Hutton, C. J., Kapelan, Z., Vamvakeridou-Lyroudia, L., and Savić, D. (2014).
+  “Dealing with Uncertainty in Water Distribution System Models: A Framework
+  for Real-Time Modeling and Data Assimilation.” *Journal of Water Resources
+  Planning and Management*, 140(2), 169–183.
+  [https://doi.org/10.1061/(ASCE)WR.1943-5452.0000325](https://doi.org/10.1061/(ASCE)WR.1943-5452.0000325)
+
 ## Software and technical documentation
 
 - [SciPy quasi-Monte Carlo documentation](https://docs.scipy.org/doc/scipy/reference/stats.qmc.html)
