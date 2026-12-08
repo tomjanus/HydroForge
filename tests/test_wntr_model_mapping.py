@@ -1,5 +1,7 @@
 """Tests for the WNTR Stage 3 model mapper."""
 
+import copy
+
 import pytest
 import wntr
 
@@ -16,6 +18,19 @@ def _make_model() -> wntr.network.WaterNetworkModel:
     model.add_junction("J1", base_demand=2.0, elevation=10.0)
     model.add_pipe("P1", "R1", "J1", length=100.0, diameter=0.2, roughness=100.0)
     pass
+    return model
+
+
+def _make_model_with_tank() -> wntr.network.WaterNetworkModel:
+    model = _make_model()
+    model.add_tank(
+        "T1",
+        elevation=12.0,
+        init_level=5.0,
+        min_level=2.0,
+        max_level=8.0,
+        diameter=10.0,
+    )
     return model
 
 
@@ -76,6 +91,107 @@ def test_wntr_mapper_realizations_are_isolated_and_order_independent():
     assert first_results == pytest.approx(first_values)
     assert second_results == pytest.approx(second_values)
     assert model.get_link("P1").diameter == pytest.approx(0.2)
+
+
+def test_wntr_mapper_applies_tank_initial_level_in_native_units_to_isolated_models():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_tank()
+    mapper = WNTRModelMapper(
+        parameter_bindings=[WNTRParameterBinding("T1", "initial_level", "tank_level")]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+    uncertain_model = mapper.map(specification, model)
+
+    first = uncertain_model.realize(
+        Scenario(values={"tank_level": 2.0}, id="first")
+    ).model
+    second = uncertain_model.realize(
+        Scenario(values={"tank_level": 8.0}, id="second")
+    ).model
+
+    assert first is not model
+    assert second is not model
+    assert second is not first
+    assert first.get_node("T1").init_level == pytest.approx(2.0)
+    assert second.get_node("T1").init_level == pytest.approx(8.0)
+    assert first.get_node("T1").init_level == pytest.approx(2.0)
+    assert model.get_node("T1").init_level == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize("tank_level", [1.99, 8.01])
+def test_invalid_tank_level_fails_before_any_model_mutation(tank_level):
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_tank()
+    realized_models = []
+
+    def clone_model(baseline):
+        realized_model = copy.deepcopy(baseline)
+        realized_models.append(realized_model)
+        return realized_model
+
+    mapper = WNTRModelMapper(
+        parameter_bindings=[
+            WNTRParameterBinding("P1", "roughness", "roughness"),
+            WNTRParameterBinding("T1", "initial_level", "tank_level"),
+        ],
+        clone_model=clone_model,
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+    uncertain_model = mapper.map(specification, model)
+
+    with pytest.raises(ValueError, match="between 2.0 and 8.0"):
+        uncertain_model.realize(
+            Scenario(
+                values={"roughness": 150.0, "tank_level": tank_level},
+                id=f"invalid-{tank_level}",
+            )
+        )
+
+    assert model.get_link("P1").roughness == pytest.approx(100.0)
+    assert model.get_node("T1").init_level == pytest.approx(5.0)
+    assert realized_models[0].get_link("P1").roughness == pytest.approx(100.0)
+    assert realized_models[0].get_node("T1").init_level == pytest.approx(5.0)
+
+
+def test_non_tank_target_fails_before_any_model_mutation():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_tank()
+    realized_models = []
+
+    def clone_model(baseline):
+        realized_model = copy.deepcopy(baseline)
+        realized_models.append(realized_model)
+        return realized_model
+
+    mapper = WNTRModelMapper(
+        parameter_bindings=[
+            WNTRParameterBinding("P1", "roughness", "roughness"),
+            WNTRParameterBinding("J1", "initial_level", "tank_level"),
+        ],
+        clone_model=clone_model,
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+    uncertain_model = mapper.map(specification, model)
+
+    with pytest.raises(ValueError, match="expected Tank"):
+        uncertain_model.realize(
+            Scenario(
+                values={"roughness": 150.0, "tank_level": 4.0},
+                id="wrong-target",
+            )
+        )
+
+    assert model.get_link("P1").roughness == pytest.approx(100.0)
+    assert realized_models[0].get_link("P1").roughness == pytest.approx(100.0)
 
 
 def test_initial_status_open_and_closed_are_applied():
