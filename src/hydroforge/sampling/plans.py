@@ -977,6 +977,13 @@ class SamplingPlan:
             else:
                 id_gen = gen()
             return id_gen.generate()
+        if isinstance(gen, DeterministicHashGenerator):
+            id_gen = DeterministicHashGenerator(
+                scenario=scenario_values,
+                prefix=gen.prefix,
+                hash_len=gen.hash_len,
+            )
+            return id_gen.generate()
         return gen.generate()
 
     def generate(
