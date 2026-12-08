@@ -53,6 +53,7 @@ api/index
 :caption: Further information
 
 references
+future-planned-work
 ```
 
 The project [README](https://github.com/tomjanus/HydroForge) provides

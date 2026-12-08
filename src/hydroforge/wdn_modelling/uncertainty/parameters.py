@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import isclose, isfinite
 from numbers import Real
 from typing import (
     Literal,
@@ -17,22 +17,32 @@ from typing import (
 
 import wntr
 from wntr.network.base import LinkStatus
-from wntr.network.elements import Junction, Pipe, Valve
+from wntr.network.elements import Curve, Junction, Pipe, Pump, Tank, Valve
 
 WNTRParameterProperty: TypeAlias = Literal[
     "diameter",
     "diameter_multiplier",
     "roughness",
     "base_demand",
+    "base_demand_multiplier",
+    "demand_profile",
     "valve_setting",
+    "pump_speed",
+    "pump_curve_head_multiplier",
     "initial_status",
+    "initial_level",
 ]
 
 _PIPE_PROPERTIES = frozenset({"diameter", "diameter_multiplier", "roughness"})
 _SUPPORTED_PROPERTIES = _PIPE_PROPERTIES | {
     "base_demand",
+    "base_demand_multiplier",
+    "demand_profile",
     "valve_setting",
+    "pump_speed",
+    "pump_curve_head_multiplier",
     "initial_status",
+    "initial_level",
 }
 _CONTINUOUS_VALVE_TYPES = frozenset({"PRV", "PSV", "FCV", "TCV"})
 _SUPPORTED_VALVE_TYPES = _CONTINUOUS_VALVE_TYPES | {"GPV", "PBV"}
@@ -53,7 +63,18 @@ class ParameterApplicationError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class WNTRParameterBinding:
-    """Bind one WNTR component property to a named realized parameter value."""
+    """Bind one WNTR component property to a named realized parameter value.
+
+    ``pump_speed`` sets the WNTR pump speed time-series base value.
+    ``pump_curve_head_multiplier`` scales every head ordinate on the pump's
+    referenced HEAD curve without changing its flow coordinates.
+    ``base_demand_multiplier`` scales a junction base demand without changing
+    its referenced pattern. ``demand_profile`` selects a complete, named WNTR
+    pattern already present on the model; its length is checked against the
+    simulation horizon and configured time steps. Initial link statuses set
+    the model input only. Existing WNTR control rules are left unchanged and
+    may override an initial status during simulation.
+    """
 
     component_id: str
     property: WNTRParameterProperty
@@ -92,7 +113,7 @@ class ParameterApplicationReport:
 @dataclass(frozen=True, slots=True)
 class _PreparedOperation:
     binding: WNTRParameterBinding
-    target: Pipe | Junction | Valve
+    target: Pipe | Pump | Junction | Tank | Valve | Curve
     old_value: object
     realized_value: object
     new_value: object
@@ -182,7 +203,18 @@ class WNTRParameterAdapter:
                     f"{path}.parameter_key", "expected a non-empty parameter key"
                 )
 
-            target_key = (binding.component_id, binding.property)
+            if binding.parameter_key not in realized_values:
+                raise ParameterApplicationError(
+                    f"{path}.parameter_key",
+                    f"{binding.parameter_key!r} is missing from realized_values",
+                )
+            target = self._resolve_target(model, binding, path)
+            target_id = (
+                cast(Curve, target).name
+                if binding.property == "pump_curve_head_multiplier"
+                else binding.component_id
+            )
+            target_key = (target_id, binding.property)
             if target_key in seen_targets:
                 first_index = seen_targets[target_key]
                 raise ParameterApplicationError(
@@ -190,15 +222,8 @@ class WNTRParameterAdapter:
                     f"duplicates the target from bindings[{first_index}]",
                 )
             seen_targets[target_key] = index
-
-            if binding.parameter_key not in realized_values:
-                raise ParameterApplicationError(
-                    f"{path}.parameter_key",
-                    f"{binding.parameter_key!r} is missing from realized_values",
-                )
-            target = self._resolve_target(model, binding, path)
             storage_key = (
-                binding.component_id,
+                target_id,
                 self._storage_property(binding.property),
             )
             old_value = current_values.get(
@@ -213,11 +238,53 @@ class WNTRParameterAdapter:
                     realized_values[binding.parameter_key],
                     value_path,
                 )
-            elif binding.property == "initial_status":
-                realized_value = self._validate_initial_status(
+            elif binding.property == "pump_curve_head_multiplier":
+                realized_value = self._coerce_realized_value(
                     realized_values[binding.parameter_key],
                     value_path,
                 )
+                if realized_value <= 0.0:
+                    raise ParameterApplicationError(
+                        value_path, "pump curve head multiplier must be positive"
+                    )
+                new_value = self._scale_pump_curve(
+                    cast(Curve, target), realized_value, value_path
+                )
+            elif binding.property == "demand_profile":
+                realized_value = self._validate_demand_profile(
+                    model, realized_values[binding.parameter_key], value_path
+                )
+                new_value = realized_value
+            elif binding.property == "initial_status":
+                realized_value = self._validate_initial_status(
+                    realized_values[binding.parameter_key],
+                    cast(Pipe | Pump | Valve, target),
+                    value_path,
+                )
+                new_value = realized_value
+            elif binding.property == "pump_speed":
+                realized_value = self._coerce_realized_value(
+                    realized_values[binding.parameter_key],
+                    value_path,
+                )
+                if realized_value < 0.0:
+                    raise ParameterApplicationError(
+                        value_path, "pump speed must be non-negative"
+                    )
+                new_value = realized_value
+            elif binding.property == "initial_level":
+                realized_value = self._coerce_realized_value(
+                    realized_values[binding.parameter_key],
+                    value_path,
+                )
+                tank = cast(Tank, target)
+                if not tank.min_level <= realized_value <= tank.max_level:
+                    raise ParameterApplicationError(
+                        value_path,
+                        "initial tank level must be between "
+                        f"{tank.min_level} and {tank.max_level} inclusive "
+                        "(in model-native units)",
+                    )
                 new_value = realized_value
             else:
                 realized_value = self._coerce_realized_value(
@@ -244,17 +311,149 @@ class WNTRParameterAdapter:
         return prepared
 
     @staticmethod
-    def _validate_initial_status(value: object, path: str) -> str:
+    def _validate_initial_status(
+        value: object, target: Pipe | Pump | Valve, path: str
+    ) -> str:
+        supported_statuses = {"OPEN", "CLOSED"}
+        if isinstance(target, Valve):
+            supported_statuses.add("ACTIVE")
+            expected = "'OPEN', 'CLOSED', or 'ACTIVE'"
+        else:
+            expected = "'OPEN' or 'CLOSED'"
         if not isinstance(value, str):
-            raise ParameterApplicationError(
-                path, "initial status must be 'OPEN' or 'CLOSED'"
-            )
+            raise ParameterApplicationError(path, f"initial status must be {expected}")
         status = value.strip().upper()
-        if status not in {"OPEN", "CLOSED"}:
+        if status not in supported_statuses:
             raise ParameterApplicationError(
-                path, f"invalid initial status {value!r}; expected 'OPEN' or 'CLOSED'"
+                path, f"invalid initial status {value!r}; expected {expected}"
             )
         return status
+
+    @staticmethod
+    def _validate_demand_profile(
+        model: wntr.network.WaterNetworkModel, value: object, path: str
+    ) -> str:
+        if not isinstance(value, str) or not value:
+            raise ParameterApplicationError(
+                path, "demand profile must be a non-empty WNTR pattern name"
+            )
+        if value not in model.pattern_name_list:
+            raise ParameterApplicationError(
+                path, f"unknown demand profile pattern {value!r}"
+            )
+
+        time_options = model.options.time
+        try:
+            duration = float(time_options.duration)
+            pattern_timestep = float(time_options.pattern_timestep)
+            hydraulic_timestep = float(time_options.hydraulic_timestep)
+            pattern_start = float(time_options.pattern_start)
+            report_timestep = time_options.report_timestep
+            numeric_report_timestep = (
+                None
+                if isinstance(report_timestep, str) and report_timestep.upper() == "ALL"
+                else float(report_timestep)
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ParameterApplicationError(
+                path, "WNTR simulation time settings must be finite numeric values"
+            ) from exc
+
+        if isinstance(report_timestep, str) and report_timestep.upper() != "ALL":
+            raise ParameterApplicationError(
+                path,
+                'WNTR report timestep must be an integer number of seconds or "ALL"',
+            )
+        numeric_settings = [
+            duration,
+            pattern_timestep,
+            hydraulic_timestep,
+            pattern_start,
+        ]
+        if numeric_report_timestep is not None:
+            numeric_settings.append(numeric_report_timestep)
+        if not all(isfinite(seconds) for seconds in numeric_settings):
+            raise ParameterApplicationError(
+                path, "WNTR simulation time settings must be finite"
+            )
+
+        # WNTRSimulator._setup_sim_options lowers the effective hydraulic
+        # timestep when report_timestep is smaller than the configured value.
+        effective_hydraulic_timestep = hydraulic_timestep
+        if (
+            numeric_report_timestep is not None
+            and numeric_report_timestep < hydraulic_timestep
+        ):
+            effective_hydraulic_timestep = numeric_report_timestep
+
+        if duration <= 0.0:
+            raise ParameterApplicationError(
+                path,
+                "simulation duration must be positive to validate a complete demand profile",
+            )
+        if pattern_timestep <= 0.0 or effective_hydraulic_timestep <= 0.0:
+            raise ParameterApplicationError(
+                path, "WNTR pattern and hydraulic timesteps must be positive"
+            )
+
+        def aligns_to_hydraulic_timestep(seconds: float) -> bool:
+            ratio = seconds / effective_hydraulic_timestep
+            return isclose(ratio, round(ratio), rel_tol=0.0, abs_tol=1e-9)
+
+        if not aligns_to_hydraulic_timestep(pattern_timestep):
+            raise ParameterApplicationError(
+                path,
+                "WNTR pattern timestep must be an integer multiple of the hydraulic timestep",
+            )
+        if not aligns_to_hydraulic_timestep(duration):
+            raise ParameterApplicationError(
+                path, "simulation duration must align with the hydraulic timestep"
+            )
+        if pattern_start < 0.0 or not aligns_to_hydraulic_timestep(pattern_start):
+            raise ParameterApplicationError(
+                path, "WNTR pattern start must align with the hydraulic timestep"
+            )
+
+        pattern = model.get_pattern(value)
+        multipliers = pattern.multipliers
+        if len(multipliers) == 0:
+            raise ParameterApplicationError(
+                path, f"demand profile {value!r} must contain at least one multiplier"
+            )
+        # WNTR indexes patterns with floor((sim_time + pattern_start) / pattern_timestep)
+        # and evaluates demand at the simulation endpoint as well.
+        expected_length = int((duration + pattern_start) // pattern_timestep) + 1
+        # WNTR treats a single multiplier as constant even when wrapping is disabled.
+        if (
+            not pattern.wrap
+            and len(multipliers) > 1
+            and len(multipliers) < expected_length
+        ):
+            raise ParameterApplicationError(
+                path,
+                f"non-wrapping demand profile {value!r} has {len(multipliers)} "
+                f"multipliers; expected at least {expected_length} to cover the "
+                "simulation duration, pattern start, and endpoint",
+            )
+        for index, multiplier in enumerate(multipliers):
+            try:
+                numeric_multiplier = float(multiplier)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ParameterApplicationError(
+                    path,
+                    f"demand profile {value!r} multiplier[{index}] must be finite and non-negative",
+                ) from exc
+            if (
+                isinstance(multiplier, bool)
+                or not isinstance(multiplier, Real)
+                or not isfinite(numeric_multiplier)
+                or numeric_multiplier < 0.0
+            ):
+                raise ParameterApplicationError(
+                    path,
+                    f"demand profile {value!r} multiplier[{index}] must be finite and non-negative",
+                )
+        return value
 
     @staticmethod
     def _coerce_realized_value(value: object, path: str) -> float:
@@ -275,7 +474,7 @@ class WNTRParameterAdapter:
         model: wntr.network.WaterNetworkModel,
         binding: WNTRParameterBinding,
         path: str,
-    ) -> Pipe | Junction | Valve:
+    ) -> Pipe | Pump | Junction | Tank | Valve | Curve:
         component_id = binding.component_id
         if binding.property == "valve_setting":
             if component_id in model.valve_name_list:
@@ -297,7 +496,109 @@ class WNTRParameterAdapter:
                 f"unknown WNTR component {component_id!r}",
             )
 
-        if binding.property in _PIPE_PROPERTIES or binding.property == "initial_status":
+        if binding.property == "pump_curve_head_multiplier":
+            if component_id in model.pump_name_list:
+                pump = cast(Pump, model.get_link(component_id))
+                curve_name = pump.pump_curve_name
+                if not curve_name or curve_name not in model.curve_name_list:
+                    raise ParameterApplicationError(
+                        f"{path}.component_id",
+                        f"pump {component_id!r} must reference an existing HEAD curve",
+                    )
+                curve = model.get_curve(curve_name)
+                if curve.curve_type is None or curve.curve_type.upper() != "HEAD":
+                    raise ParameterApplicationError(
+                        f"{path}.component_id",
+                        f"pump {component_id!r} must reference a HEAD curve",
+                    )
+                if not curve.points:
+                    raise ParameterApplicationError(
+                        f"{path}.component_id",
+                        f"pump {component_id!r} references an empty HEAD curve",
+                    )
+                return curve
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
+                )
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property == "pump_speed":
+            if component_id in model.pump_name_list:
+                return model.get_link(component_id)
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
+                )
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property == "initial_level":
+            if component_id in model.tank_name_list:
+                return model.get_node(component_id)
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, "
+                    "expected Tank",
+                )
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, "
+                    "expected Tank",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property == "initial_status":
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                if isinstance(component, (Pipe, Pump, Valve)):
+                    return component
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pipe, "
+                    "Pump, or Valve",
+                )
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pipe, "
+                    "Pump, or Valve",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property in _PIPE_PROPERTIES:
             if component_id in model.pipe_name_list:
                 return model.get_link(component_id)
             if component_id in model.link_name_list:
@@ -346,30 +647,42 @@ class WNTRParameterAdapter:
     def _storage_property(property_name: WNTRParameterProperty) -> str:
         if property_name == "diameter_multiplier":
             return "diameter"
+        if property_name == "base_demand_multiplier":
+            return "base_demand"
         return property_name
 
     @staticmethod
     def _read_value(
-        target: Pipe | Junction | Valve,
+        target: Pipe | Pump | Junction | Tank | Valve | Curve,
         property_name: WNTRParameterProperty,
     ) -> object:
+        if property_name == "pump_curve_head_multiplier":
+            assert isinstance(target, Curve)
+            return list(target.points)
         if property_name in {"diameter", "diameter_multiplier"}:
             return float(target.diameter)
         if property_name == "roughness":
             return float(target.roughness)
         if property_name == "initial_status":
-            assert isinstance(target, Pipe)
+            assert isinstance(target, (Pipe, Pump, Valve))
             status = target.initial_status
             if status == LinkStatus.Open:
                 return "OPEN"
             if status == LinkStatus.Closed:
                 return "CLOSED"
             return str(status).strip().upper()
-            # normalize OPENED? WNTR uses Open; return OPEN/CLOSED
         if property_name == "valve_setting":
             assert isinstance(target, Valve)
             return WNTRParameterAdapter._read_valve_setting(target)
+        if property_name == "pump_speed":
+            assert isinstance(target, Pump)
+            return float(target.speed_timeseries.base_value)
+        if property_name == "initial_level":
+            assert isinstance(target, Tank)
+            return float(target.init_level)
         assert isinstance(target, Junction)
+        if property_name == "demand_profile":
+            return target.demand_timeseries_list[0].pattern_name
         return float(target.demand_timeseries_list[0].base_value)
 
     @staticmethod
@@ -452,6 +765,12 @@ class WNTRParameterAdapter:
                     path, "diameter multiplier must be positive"
                 )
             new_value = old_value * realized_value
+        elif property_name == "base_demand_multiplier":
+            if realized_value < 0.0:
+                raise ParameterApplicationError(
+                    path, "base demand multiplier must be non-negative"
+                )
+            new_value = old_value * realized_value
         else:
             new_value = realized_value
 
@@ -465,10 +784,27 @@ class WNTRParameterAdapter:
         return new_value
 
     @staticmethod
+    def _scale_pump_curve(
+        curve: Curve, multiplier: float, path: str
+    ) -> list[tuple[float, float]]:
+        scaled_points = []
+        for flow, head in curve.points:
+            scaled_head = head * multiplier
+            if not isfinite(scaled_head):
+                raise ParameterApplicationError(
+                    path, "scaled pump curve head ordinates must be finite"
+                )
+            scaled_points.append((flow, scaled_head))
+        return scaled_points
+
+    @staticmethod
     def _write_value(operation: _PreparedOperation, value: object) -> None:
         property_name = operation.binding.property
         target = operation.target
-        if property_name == "valve_setting":
+        if property_name == "pump_curve_head_multiplier":
+            assert isinstance(target, Curve)
+            target.points = value
+        elif property_name == "valve_setting":
             assert isinstance(target, Valve)
             valve_type = target.valve_type.upper()
             if valve_type in _CONTINUOUS_VALVE_TYPES:
@@ -487,18 +823,29 @@ class WNTRParameterAdapter:
             else:
                 raise ValueError(f"Unsupported WNTR valve type {valve_type!r}")
         elif property_name == "initial_status":
-            assert isinstance(target, Pipe)
-            status_values = {
-                "OPEN": LinkStatus.Open,
-                "CLOSED": LinkStatus.Closed,
-            }
+            assert isinstance(target, (Pipe, Pump, Valve))
+            status_values = {"CLOSED": LinkStatus.Closed}
+            if isinstance(target, Valve):
+                status_values["OPEN"] = LinkStatus.Opened
+                status_values["ACTIVE"] = LinkStatus.Active
+            else:
+                status_values["OPEN"] = LinkStatus.Open
             target.initial_status = status_values[str(value)]
+        elif property_name == "pump_speed":
+            assert isinstance(target, Pump)
+            target.speed_timeseries.base_value = value
         elif property_name in {"diameter", "diameter_multiplier"}:
             assert isinstance(target, Pipe)
             target.diameter = value
         elif property_name == "roughness":
             assert isinstance(target, Pipe)
             target.roughness = value
+        elif property_name == "initial_level":
+            assert isinstance(target, Tank)
+            target.init_level = value
+        elif property_name == "demand_profile":
+            assert isinstance(target, Junction)
+            target.demand_timeseries_list[0].pattern_name = value
         else:
             assert isinstance(target, Junction)
             target.demand_timeseries_list[0].base_value = value

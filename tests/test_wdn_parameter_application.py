@@ -390,3 +390,68 @@ def test_unsupported_valve_kind_is_rejected_before_mutation(monkeypatch):
     )
 
     assert valve.initial_setting == old_setting
+
+
+@pytest.mark.parametrize(
+    ("component_id", "property_name", "value", "path"),
+    [
+        ("V_PRV", "pump_speed", 1.5, "bindings[1].component_id"),
+        ("PU1", "pump_speed", -0.1, "realized_values['value']"),
+        ("PU1", "initial_status", "ACTIVE", "realized_values['value']"),
+    ],
+)
+def test_invalid_pump_target_or_value_fails_before_any_model_mutation(
+    component_id: str, property_name: str, value: object, path: str
+):
+    model = _make_valve_model()
+    model.add_pump(
+        "PU1", "R1", "J1", pump_type="HEAD", pump_parameter="pump-curve", speed=1.0
+    )
+    original_valve_setting = model.get_link("V_PRV").initial_setting
+    original_pump_speed = model.get_link("PU1").speed_timeseries.base_value
+    original_pump_status = model.get_link("PU1").initial_status
+
+    _assert_error_path(
+        model,
+        [
+            _binding("V_PRV", "valve_setting", "valid"),
+            _binding(component_id, property_name, "value"),
+        ],
+        {"valid": 15.0, "value": value},
+        path,
+    )
+
+    assert model.get_link("V_PRV").initial_setting == original_valve_setting
+    assert model.get_link("PU1").speed_timeseries.base_value == original_pump_speed
+    assert model.get_link("PU1").initial_status == original_pump_status
+
+
+@pytest.mark.parametrize(
+    ("component_id", "factor", "path"),
+    [
+        ("missing-pump", 2.0, "bindings[1].component_id"),
+        ("P1", 2.0, "bindings[1].component_id"),
+        ("PU1", 0.0, "realized_values['factor']"),
+        ("PU1", float("inf"), "realized_values['factor']"),
+    ],
+)
+def test_invalid_pump_curve_target_or_factor_fails_before_any_model_mutation(
+    component_id: str, factor: float, path: str
+):
+    model = _make_valve_model()
+    model.add_pump("PU1", "R1", "J1", pump_type="HEAD", pump_parameter="pump-curve")
+    original_roughness = model.get_link("P1").roughness
+    original_points = list(model.get_curve("pump-curve").points)
+
+    _assert_error_path(
+        model,
+        [
+            _binding("P1", "roughness", "roughness"),
+            _binding(component_id, "pump_curve_head_multiplier", "factor"),
+        ],
+        {"roughness": 250.0, "factor": factor},
+        path,
+    )
+
+    assert model.get_link("P1").roughness == original_roughness
+    assert model.get_curve("pump-curve").points == original_points
