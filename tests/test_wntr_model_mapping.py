@@ -499,3 +499,44 @@ def test_pump_and_valve_states_and_settings_map_to_isolated_models():
     assert str(first.get_control("close_pump_at_one_hour")) == original_control
     assert str(second.get_control("close_pump_at_one_hour")) == original_control
     assert str(model.get_control("close_pump_at_one_hour")) == original_control
+
+
+def test_pump_curve_head_multiplier_maps_to_isolated_realizations():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model()
+    points = [(0.0, 30.0), (1.0, 20.0), (2.0, 8.0)]
+    model.add_curve("pump_curve", "HEAD", points)
+    model.add_pump("PU1", "R1", "J1", pump_type="HEAD", pump_parameter="pump_curve")
+    original_points = list(model.get_curve("pump_curve").points)
+
+    mapper = WNTRModelMapper(
+        parameter_bindings=[
+            WNTRParameterBinding("PU1", "pump_curve_head_multiplier", "curve_scale")
+        ]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+    uncertain_model = mapper.map(specification, model)
+
+    first = uncertain_model.realize(
+        Scenario(values={"curve_scale": 1.5}, id="scaled-up")
+    ).model
+    second = uncertain_model.realize(
+        Scenario(values={"curve_scale": 0.5}, id="scaled-down")
+    ).model
+
+    assert first is not second
+    assert first.get_curve("pump_curve").points == [
+        (0.0, 45.0),
+        (1.0, 30.0),
+        (2.0, 12.0),
+    ]
+    assert second.get_curve("pump_curve").points == [
+        (0.0, 15.0),
+        (1.0, 10.0),
+        (2.0, 4.0),
+    ]
+    assert first.get_curve("pump_curve") is not second.get_curve("pump_curve")
+    assert model.get_curve("pump_curve").points == original_points
