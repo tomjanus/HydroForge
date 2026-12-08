@@ -425,12 +425,13 @@ class PTSNetModelMapper(GenericModelMapper[PTSNetModel, PTSNetSimulationResults]
 def _realization_seed(scenario: Any) -> int | None:
     metadata = getattr(scenario, "metadata", None)
     if isinstance(metadata, Mapping):
-        seed = metadata.get("effective_seed")
-        if seed is not None:
-            try:
-                return int(seed)
-            except (TypeError, ValueError):
-                return None
+        for key in ("child_seed", "effective_seed"):
+            seed = metadata.get(key)
+            if seed is not None:
+                try:
+                    return int(seed)
+                except (TypeError, ValueError):
+                    continue
     seed = getattr(scenario, "seed", None)
     if seed is not None:
         try:
