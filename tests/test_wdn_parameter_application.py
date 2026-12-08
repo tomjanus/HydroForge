@@ -424,3 +424,34 @@ def test_invalid_pump_target_or_value_fails_before_any_model_mutation(
     assert model.get_link("V_PRV").initial_setting == original_valve_setting
     assert model.get_link("PU1").speed_timeseries.base_value == original_pump_speed
     assert model.get_link("PU1").initial_status == original_pump_status
+
+
+@pytest.mark.parametrize(
+    ("component_id", "factor", "path"),
+    [
+        ("missing-pump", 2.0, "bindings[1].component_id"),
+        ("P1", 2.0, "bindings[1].component_id"),
+        ("PU1", 0.0, "realized_values['factor']"),
+        ("PU1", float("inf"), "realized_values['factor']"),
+    ],
+)
+def test_invalid_pump_curve_target_or_factor_fails_before_any_model_mutation(
+    component_id: str, factor: float, path: str
+):
+    model = _make_valve_model()
+    model.add_pump("PU1", "R1", "J1", pump_type="HEAD", pump_parameter="pump-curve")
+    original_roughness = model.get_link("P1").roughness
+    original_points = list(model.get_curve("pump-curve").points)
+
+    _assert_error_path(
+        model,
+        [
+            _binding("P1", "roughness", "roughness"),
+            _binding(component_id, "pump_curve_head_multiplier", "factor"),
+        ],
+        {"roughness": 250.0, "factor": factor},
+        path,
+    )
+
+    assert model.get_link("P1").roughness == original_roughness
+    assert model.get_curve("pump-curve").points == original_points

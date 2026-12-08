@@ -17,7 +17,7 @@ from typing import (
 
 import wntr
 from wntr.network.base import LinkStatus
-from wntr.network.elements import Junction, Pipe, Pump, Tank, Valve
+from wntr.network.elements import Curve, Junction, Pipe, Pump, Tank, Valve
 
 WNTRParameterProperty: TypeAlias = Literal[
     "diameter",
@@ -26,6 +26,7 @@ WNTRParameterProperty: TypeAlias = Literal[
     "base_demand",
     "valve_setting",
     "pump_speed",
+    "pump_curve_head_multiplier",
     "initial_status",
     "initial_level",
 ]
@@ -35,6 +36,7 @@ _SUPPORTED_PROPERTIES = _PIPE_PROPERTIES | {
     "base_demand",
     "valve_setting",
     "pump_speed",
+    "pump_curve_head_multiplier",
     "initial_status",
     "initial_level",
 }
@@ -59,7 +61,9 @@ class ParameterApplicationError(ValueError):
 class WNTRParameterBinding:
     """Bind one WNTR component property to a named realized parameter value.
 
-    ``pump_speed`` sets the WNTR pump speed time-series base value. Initial
+    ``pump_speed`` sets the WNTR pump speed time-series base value.
+    ``pump_curve_head_multiplier`` scales every head ordinate on the pump's
+    referenced HEAD curve without changing its flow coordinates. Initial
     link statuses set the model input only. Existing WNTR control rules are
     left unchanged and may override an initial status during simulation.
     """
@@ -101,7 +105,7 @@ class ParameterApplicationReport:
 @dataclass(frozen=True, slots=True)
 class _PreparedOperation:
     binding: WNTRParameterBinding
-    target: Pipe | Pump | Junction | Tank | Valve
+    target: Pipe | Pump | Junction | Tank | Valve | Curve
     old_value: object
     realized_value: object
     new_value: object
@@ -191,7 +195,18 @@ class WNTRParameterAdapter:
                     f"{path}.parameter_key", "expected a non-empty parameter key"
                 )
 
-            target_key = (binding.component_id, binding.property)
+            if binding.parameter_key not in realized_values:
+                raise ParameterApplicationError(
+                    f"{path}.parameter_key",
+                    f"{binding.parameter_key!r} is missing from realized_values",
+                )
+            target = self._resolve_target(model, binding, path)
+            target_id = (
+                cast(Curve, target).name
+                if binding.property == "pump_curve_head_multiplier"
+                else binding.component_id
+            )
+            target_key = (target_id, binding.property)
             if target_key in seen_targets:
                 first_index = seen_targets[target_key]
                 raise ParameterApplicationError(
@@ -199,15 +214,8 @@ class WNTRParameterAdapter:
                     f"duplicates the target from bindings[{first_index}]",
                 )
             seen_targets[target_key] = index
-
-            if binding.parameter_key not in realized_values:
-                raise ParameterApplicationError(
-                    f"{path}.parameter_key",
-                    f"{binding.parameter_key!r} is missing from realized_values",
-                )
-            target = self._resolve_target(model, binding, path)
             storage_key = (
-                binding.component_id,
+                target_id,
                 self._storage_property(binding.property),
             )
             old_value = current_values.get(
@@ -221,6 +229,18 @@ class WNTRParameterAdapter:
                     cast(Valve, target),
                     realized_values[binding.parameter_key],
                     value_path,
+                )
+            elif binding.property == "pump_curve_head_multiplier":
+                realized_value = self._coerce_realized_value(
+                    realized_values[binding.parameter_key],
+                    value_path,
+                )
+                if realized_value <= 0.0:
+                    raise ParameterApplicationError(
+                        value_path, "pump curve head multiplier must be positive"
+                    )
+                new_value = self._scale_pump_curve(
+                    cast(Curve, target), realized_value, value_path
                 )
             elif binding.property == "initial_status":
                 realized_value = self._validate_initial_status(
@@ -315,7 +335,7 @@ class WNTRParameterAdapter:
         model: wntr.network.WaterNetworkModel,
         binding: WNTRParameterBinding,
         path: str,
-    ) -> Pipe | Pump | Junction | Tank | Valve:
+    ) -> Pipe | Pump | Junction | Tank | Valve | Curve:
         component_id = binding.component_id
         if binding.property == "valve_setting":
             if component_id in model.valve_name_list:
@@ -331,6 +351,44 @@ class WNTRParameterAdapter:
                 raise ParameterApplicationError(
                     f"{path}.component_id",
                     f"{component_id!r} is a {type(component).__name__}, expected Valve",
+                )
+            raise ParameterApplicationError(
+                f"{path}.component_id",
+                f"unknown WNTR component {component_id!r}",
+            )
+
+        if binding.property == "pump_curve_head_multiplier":
+            if component_id in model.pump_name_list:
+                pump = cast(Pump, model.get_link(component_id))
+                curve_name = pump.pump_curve_name
+                if not curve_name or curve_name not in model.curve_name_list:
+                    raise ParameterApplicationError(
+                        f"{path}.component_id",
+                        f"pump {component_id!r} must reference an existing HEAD curve",
+                    )
+                curve = model.get_curve(curve_name)
+                if curve.curve_type is None or curve.curve_type.upper() != "HEAD":
+                    raise ParameterApplicationError(
+                        f"{path}.component_id",
+                        f"pump {component_id!r} must reference a HEAD curve",
+                    )
+                if not curve.points:
+                    raise ParameterApplicationError(
+                        f"{path}.component_id",
+                        f"pump {component_id!r} references an empty HEAD curve",
+                    )
+                return curve
+            if component_id in model.link_name_list:
+                component = model.get_link(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
+                )
+            if component_id in model.node_name_list:
+                component = model.get_node(component_id)
+                raise ParameterApplicationError(
+                    f"{path}.component_id",
+                    f"{component_id!r} is a {type(component).__name__}, expected Pump",
                 )
             raise ParameterApplicationError(
                 f"{path}.component_id",
@@ -454,9 +512,12 @@ class WNTRParameterAdapter:
 
     @staticmethod
     def _read_value(
-        target: Pipe | Pump | Junction | Tank | Valve,
+        target: Pipe | Pump | Junction | Tank | Valve | Curve,
         property_name: WNTRParameterProperty,
     ) -> object:
+        if property_name == "pump_curve_head_multiplier":
+            assert isinstance(target, Curve)
+            return list(target.points)
         if property_name in {"diameter", "diameter_multiplier"}:
             return float(target.diameter)
         if property_name == "roughness":
@@ -574,10 +635,27 @@ class WNTRParameterAdapter:
         return new_value
 
     @staticmethod
+    def _scale_pump_curve(
+        curve: Curve, multiplier: float, path: str
+    ) -> list[tuple[float, float]]:
+        scaled_points = []
+        for flow, head in curve.points:
+            scaled_head = head * multiplier
+            if not isfinite(scaled_head):
+                raise ParameterApplicationError(
+                    path, "scaled pump curve head ordinates must be finite"
+                )
+            scaled_points.append((flow, scaled_head))
+        return scaled_points
+
+    @staticmethod
     def _write_value(operation: _PreparedOperation, value: object) -> None:
         property_name = operation.binding.property
         target = operation.target
-        if property_name == "valve_setting":
+        if property_name == "pump_curve_head_multiplier":
+            assert isinstance(target, Curve)
+            target.points = value
+        elif property_name == "valve_setting":
             assert isinstance(target, Valve)
             valve_type = target.valve_type.upper()
             if valve_type in _CONTINUOUS_VALVE_TYPES:
