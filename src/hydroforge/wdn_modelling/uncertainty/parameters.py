@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import ceil, isclose, isfinite
+from math import isclose, isfinite
 from numbers import Real
 from typing import (
     Literal,
@@ -420,13 +420,15 @@ class WNTRParameterAdapter:
             raise ParameterApplicationError(
                 path, f"demand profile {value!r} must contain at least one multiplier"
             )
-        expected_length = ceil(duration / pattern_timestep)
+        # WNTR indexes patterns with floor((sim_time + pattern_start) / pattern_timestep)
+        # and evaluates demand at the simulation endpoint as well.
+        expected_length = int((duration + pattern_start) // pattern_timestep) + 1
         if not pattern.wrap and len(multipliers) < expected_length:
             raise ParameterApplicationError(
                 path,
                 f"non-wrapping demand profile {value!r} has {len(multipliers)} "
                 f"multipliers; expected at least {expected_length} to cover the "
-                "simulation duration and pattern timestep",
+                "simulation duration, pattern start, and endpoint",
             )
         for index, multiplier in enumerate(multipliers):
             try:

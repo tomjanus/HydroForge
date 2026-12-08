@@ -10,6 +10,7 @@ from hydroforge.uncertainty.specification import UncertaintySpecification
 from hydroforge.wdn_modelling.uncertainty import (
     WNTRModelMapper,
 )
+from hydroforge.wdn_modelling.uncertainty.parameters import ParameterApplicationError
 
 
 def _make_model() -> wntr.network.WaterNetworkModel:
@@ -734,6 +735,37 @@ def test_non_wrapping_demand_profile_must_cover_the_simulation_horizon():
         adapter.apply(model, {"profile": "one_day"})
 
 
+def test_public_mapper_rejects_non_wrapping_profile_short_at_pattern_start_endpoint():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_demand_profiles()
+    model.options.time.duration = 3600
+    model.options.time.pattern_timestep = 3600
+    model.options.time.hydraulic_timestep = 3600
+    model.options.time.report_timestep = 3600
+    model.options.time.pattern_start = 3600
+    model.add_pattern("shifted_two_step", [1.0, 0.75])
+    model.get_pattern("shifted_two_step").wrap = False
+    mapper = WNTRModelMapper(
+        parameter_bindings=[WNTRParameterBinding("J1", "demand_profile", "profile")]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+
+    # WNTR looks up demand at sim_time + pattern_start, including duration.
+    assert (
+        model.get_pattern("shifted_two_step").at(
+            model.options.time.duration + model.options.time.pattern_start
+        )
+        == 0.0
+    )
+    with pytest.raises(ParameterApplicationError, match="expected at least 3"):
+        mapper.map(specification, model).realize(
+            Scenario(values={"profile": "shifted_two_step"}, id="shifted-profile")
+        )
+
+
 def test_scenario_selects_a_complete_named_demand_profile():
     from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
 
@@ -800,7 +832,7 @@ def test_invalid_demand_profile_length_and_multiplier_fail_atomically():
     )
     demand = model.get_node("J1").demand_timeseries_list[0]
 
-    with pytest.raises(ParameterApplicationError, match="expected at least 2"):
+    with pytest.raises(ParameterApplicationError, match="expected at least 3"):
         adapter.apply(model, {"scale": 2.0, "profile": "too_short"})
     assert demand.base_value == pytest.approx(2.0)
     assert demand.pattern_name == "baseline"
