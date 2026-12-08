@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import ceil, isclose, isfinite
 from numbers import Real
 from typing import (
     Literal,
@@ -24,6 +24,8 @@ WNTRParameterProperty: TypeAlias = Literal[
     "diameter_multiplier",
     "roughness",
     "base_demand",
+    "base_demand_multiplier",
+    "demand_profile",
     "valve_setting",
     "pump_speed",
     "pump_curve_head_multiplier",
@@ -34,6 +36,8 @@ WNTRParameterProperty: TypeAlias = Literal[
 _PIPE_PROPERTIES = frozenset({"diameter", "diameter_multiplier", "roughness"})
 _SUPPORTED_PROPERTIES = _PIPE_PROPERTIES | {
     "base_demand",
+    "base_demand_multiplier",
+    "demand_profile",
     "valve_setting",
     "pump_speed",
     "pump_curve_head_multiplier",
@@ -63,9 +67,13 @@ class WNTRParameterBinding:
 
     ``pump_speed`` sets the WNTR pump speed time-series base value.
     ``pump_curve_head_multiplier`` scales every head ordinate on the pump's
-    referenced HEAD curve without changing its flow coordinates. Initial
-    link statuses set the model input only. Existing WNTR control rules are
-    left unchanged and may override an initial status during simulation.
+    referenced HEAD curve without changing its flow coordinates.
+    ``base_demand_multiplier`` scales a junction base demand without changing
+    its referenced pattern. ``demand_profile`` selects a complete, named WNTR
+    pattern already present on the model; its length is checked against the
+    simulation horizon and configured time steps. Initial link statuses set
+    the model input only. Existing WNTR control rules are left unchanged and
+    may override an initial status during simulation.
     """
 
     component_id: str
@@ -242,6 +250,11 @@ class WNTRParameterAdapter:
                 new_value = self._scale_pump_curve(
                     cast(Curve, target), realized_value, value_path
                 )
+            elif binding.property == "demand_profile":
+                realized_value = self._validate_demand_profile(
+                    model, realized_values[binding.parameter_key], value_path
+                )
+                new_value = realized_value
             elif binding.property == "initial_status":
                 realized_value = self._validate_initial_status(
                     realized_values[binding.parameter_key],
@@ -315,6 +328,99 @@ class WNTRParameterAdapter:
                 path, f"invalid initial status {value!r}; expected {expected}"
             )
         return status
+
+    @staticmethod
+    def _validate_demand_profile(
+        model: wntr.network.WaterNetworkModel, value: object, path: str
+    ) -> str:
+        if not isinstance(value, str) or not value:
+            raise ParameterApplicationError(
+                path, "demand profile must be a non-empty WNTR pattern name"
+            )
+        if value not in model.pattern_name_list:
+            raise ParameterApplicationError(
+                path, f"unknown demand profile pattern {value!r}"
+            )
+
+        time_options = model.options.time
+        try:
+            duration = float(time_options.duration)
+            pattern_timestep = float(time_options.pattern_timestep)
+            hydraulic_timestep = float(time_options.hydraulic_timestep)
+            pattern_start = float(time_options.pattern_start)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ParameterApplicationError(
+                path, "WNTR simulation time settings must be finite numeric values"
+            ) from exc
+
+        if not all(
+            isfinite(seconds)
+            for seconds in (
+                duration,
+                pattern_timestep,
+                hydraulic_timestep,
+                pattern_start,
+            )
+        ):
+            raise ParameterApplicationError(
+                path, "WNTR simulation time settings must be finite"
+            )
+        if duration <= 0.0:
+            raise ParameterApplicationError(
+                path,
+                "simulation duration must be positive to validate a complete demand profile",
+            )
+        if pattern_timestep <= 0.0 or hydraulic_timestep <= 0.0:
+            raise ParameterApplicationError(
+                path, "WNTR pattern and hydraulic timesteps must be positive"
+            )
+
+        def aligns_to_hydraulic_timestep(seconds: float) -> bool:
+            ratio = seconds / hydraulic_timestep
+            return isclose(ratio, round(ratio), rel_tol=0.0, abs_tol=1e-9)
+
+        if not aligns_to_hydraulic_timestep(pattern_timestep):
+            raise ParameterApplicationError(
+                path,
+                "WNTR pattern timestep must be an integer multiple of the hydraulic timestep",
+            )
+        if not aligns_to_hydraulic_timestep(duration):
+            raise ParameterApplicationError(
+                path, "simulation duration must align with the hydraulic timestep"
+            )
+        if pattern_start < 0.0 or not aligns_to_hydraulic_timestep(pattern_start):
+            raise ParameterApplicationError(
+                path, "WNTR pattern start must align with the hydraulic timestep"
+            )
+
+        multipliers = model.get_pattern(value).multipliers
+        expected_length = ceil(duration / pattern_timestep)
+        if len(multipliers) != expected_length:
+            raise ParameterApplicationError(
+                path,
+                f"demand profile {value!r} has {len(multipliers)} multipliers; "
+                f"expected {expected_length} for the configured simulation duration "
+                "and pattern timestep",
+            )
+        for index, multiplier in enumerate(multipliers):
+            try:
+                numeric_multiplier = float(multiplier)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ParameterApplicationError(
+                    path,
+                    f"demand profile {value!r} multiplier[{index}] must be finite and non-negative",
+                ) from exc
+            if (
+                isinstance(multiplier, bool)
+                or not isinstance(multiplier, Real)
+                or not isfinite(numeric_multiplier)
+                or numeric_multiplier < 0.0
+            ):
+                raise ParameterApplicationError(
+                    path,
+                    f"demand profile {value!r} multiplier[{index}] must be finite and non-negative",
+                )
+        return value
 
     @staticmethod
     def _coerce_realized_value(value: object, path: str) -> float:
@@ -508,6 +614,8 @@ class WNTRParameterAdapter:
     def _storage_property(property_name: WNTRParameterProperty) -> str:
         if property_name == "diameter_multiplier":
             return "diameter"
+        if property_name == "base_demand_multiplier":
+            return "base_demand"
         return property_name
 
     @staticmethod
@@ -540,6 +648,8 @@ class WNTRParameterAdapter:
             assert isinstance(target, Tank)
             return float(target.init_level)
         assert isinstance(target, Junction)
+        if property_name == "demand_profile":
+            return target.demand_timeseries_list[0].pattern_name
         return float(target.demand_timeseries_list[0].base_value)
 
     @staticmethod
@@ -622,6 +732,12 @@ class WNTRParameterAdapter:
                     path, "diameter multiplier must be positive"
                 )
             new_value = old_value * realized_value
+        elif property_name == "base_demand_multiplier":
+            if realized_value < 0.0:
+                raise ParameterApplicationError(
+                    path, "base demand multiplier must be non-negative"
+                )
+            new_value = old_value * realized_value
         else:
             new_value = realized_value
 
@@ -694,6 +810,9 @@ class WNTRParameterAdapter:
         elif property_name == "initial_level":
             assert isinstance(target, Tank)
             target.init_level = value
+        elif property_name == "demand_profile":
+            assert isinstance(target, Junction)
+            target.demand_timeseries_list[0].pattern_name = value
         else:
             assert isinstance(target, Junction)
             target.demand_timeseries_list[0].base_value = value
