@@ -680,6 +680,38 @@ def test_profile_alignment_uses_effective_wntr_hydraulic_timestep():
     ]
 
 
+def test_non_wrapping_single_multiplier_demand_profile_remains_constant_through_endpoint():
+    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+
+    model = _make_model_with_demand_profiles()
+    model.options.time.duration = 48 * 3600
+    model.options.time.pattern_timestep = 3600
+    model.options.time.hydraulic_timestep = 3600
+    model.options.time.report_timestep = 3600
+    model.add_pattern("constant", [1.25])
+    model.get_pattern("constant").wrap = False
+    mapper = WNTRModelMapper(
+        parameter_bindings=[WNTRParameterBinding("J1", "demand_profile", "profile")]
+    )
+    specification = UncertaintySpecification.from_dict(
+        {"schema_version": "1.0", "sensors": {}}
+    )
+
+    realized = (
+        mapper.map(specification, model)
+        .realize(Scenario(values={"profile": "constant"}, id="constant-profile"))
+        .model
+    )
+    pattern = realized.get_pattern("constant")
+
+    assert realized.get_node("J1").demand_timeseries_list[0].pattern_name == "constant"
+    assert pattern.wrap is False
+    assert list(pattern.multipliers) == pytest.approx([1.25])
+    assert [pattern.at(time) for time in (0, 24 * 3600, 48 * 3600)] == pytest.approx(
+        [1.25, 1.25, 1.25]
+    )
+
+
 def test_wrapped_daily_demand_profile_can_cover_a_two_day_simulation():
     from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
 
@@ -822,7 +854,7 @@ def test_invalid_demand_profile_length_and_multiplier_fail_atomically():
     )
 
     model = _make_model_with_demand_profiles()
-    model.add_pattern("too_short", [1.0])
+    model.add_pattern("too_short", [1.0, 0.5])
     model.get_pattern("too_short").wrap = False
     adapter = WNTRParameterAdapter(
         [

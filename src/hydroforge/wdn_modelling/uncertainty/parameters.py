@@ -423,7 +423,12 @@ class WNTRParameterAdapter:
         # WNTR indexes patterns with floor((sim_time + pattern_start) / pattern_timestep)
         # and evaluates demand at the simulation endpoint as well.
         expected_length = int((duration + pattern_start) // pattern_timestep) + 1
-        if not pattern.wrap and len(multipliers) < expected_length:
+        # WNTR treats a single multiplier as constant even when wrapping is disabled.
+        if (
+            not pattern.wrap
+            and len(multipliers) > 1
+            and len(multipliers) < expected_length
+        ):
             raise ParameterApplicationError(
                 path,
                 f"non-wrapping demand profile {value!r} has {len(multipliers)} "
