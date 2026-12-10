@@ -40,6 +40,43 @@ the specified sensor processing; it is not a comparison against observations
 or a statement about hydraulic accuracy. Flow and time units follow the input
 model's options.
 
+## WNTR extended-period synthetic uncertainty
+
+Run the separate extended-period script from the repository root:
+
+```bash
+PYTHONPATH=src python examples/wntr_extended_uncertainty.py
+```
+
+To open its companion notebook, install Jupyter separately and run:
+
+```bash
+PYTHONPATH=src jupyter lab examples/wntr_extended_uncertainty.ipynb
+```
+
+The script starts from the included Net1.inp fixture, configures a two-hour run
+with 15-minute hydraulic and one-hour pattern timesteps, adds two complete
+named two-value demand patterns, and adds a PRV in parallel with a fixture pipe.
+A seeded plan runs exactly four scenarios (one per profile/valve-state branch).
+It maps a tank initial level, a pump-curve head multiplier, valve setting and
+initial state, selected junction demand factors, and a complete named demand
+profile. The two selected junction factors use a Gaussian-copula dependence
+group with latent correlation 0.6. This coefficient, the marginal distributions,
+the profile values, and all scenario probabilities are synthetic illustrative
+choices, not empirically fitted or validated assumptions.
+
+These runs demonstrate application and simulation only; four scenarios are not
+a recommended uncertainty-analysis budget. Values use the units represented by
+the WNTR model properties, with no HydroForge unit conversion. The closed-valve
+branch changes an operational link state on the same selected model; it does not
+remove a link, create a skeletonized network, or represent a model-structure
+alternative. This example does not calibrate the model or use observations.
+
+Links: [Python script](https://github.com/tomjanus/HydroForge/blob/main/examples/wntr_extended_uncertainty.py)
+and [Jupyter notebook](https://github.com/tomjanus/HydroForge/blob/main/examples/wntr_extended_uncertainty.ipynb).
+For the complete current WNTR property list and scope limitations, see the
+[uncertainty-to-simulation guide](../uncertainty-to-simulation.md).
+
 ## PTSNET dynamic uncertainty
 
 PTSNET is optional. For selected pipe-interior measurements, use the

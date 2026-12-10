@@ -2,11 +2,22 @@
 
 HydroForge connects a simulator-independent uncertainty specification to
 backend-specific mappings, deterministic sampling, model runs, and sensor
-measurements. The [WNTR static](tutorials/simulation-examples.md#wntr-static-uncertainty)
-and [PTSNET dynamic](tutorials/simulation-examples.md#ptsnet-dynamic-uncertainty)
-pages provide repository-root commands, linked
-[scripts](https://github.com/tomjanus/HydroForge/tree/main/examples), notebooks,
-requirements, and results interpretation.
+measurements. The [WNTR static](tutorials/simulation-examples.md#wntr-static-uncertainty),
+[WNTR extended-period](tutorials/simulation-examples.md#wntr-extended-period-synthetic-uncertainty),
+and [PTSNET dynamic](tutorials/simulation-examples.md#ptsnet-dynamic-uncertainty) pages
+provide repository-root commands, linked [scripts](https://github.com/tomjanus/HydroForge/tree/main/examples),
+notebooks, requirements, and results interpretation.
+
+## Water-distribution-system uncertainty categories
+
+Hutton et al. (2014) discuss structural uncertainty, parameter uncertainty,
+uncertainty in initial conditions, uncertainty in model inputs (including
+demand), and measurement/data uncertainty. HydroForge can sample supported
+inputs for a chosen WNTR model and can apply measurement models to simulation
+outputs. These are separate operations: output noise is not uncertainty in the
+hydraulic model input. The [extended-period example](tutorials/simulation-examples.md#wntr-extended-period-synthetic-uncertainty)
+uses synthetic illustrative inputs and correlation assumptions; it is not an
+empirical demand study or a validated uncertainty model.
 
 ## 1. Define uncertainty and sensors
 
@@ -119,13 +130,26 @@ The implemented model parameter targets are:
 
 | Backend | Supported parameter targets |
 | --- | --- |
-| WNTR | Pipe diameter, diameter multiplier, roughness, initial `OPEN`/`CLOSED` status; single-timeseries junction base demand; supported valve setting |
+| WNTR | Pipe diameter/diameter multiplier/roughness/status; junction base demand, base-demand multiplier, and selection of a complete named demand pattern; pump speed/status and existing HEAD-curve head multiplier; tank initial level; supported valve setting/status |
 | TSNetPlus | Shared/per-pipe wave speed and fixed-node open/closed surge-tank settings |
 | PTSNET | Shared/per-pipe wave speed and fixed-node open/closed surge protection |
 
-WNTR pipe-status uncertainty changes the initial status only; it does not rewrite
-control rules. Junction base-demand uncertainty currently requires exactly one
-demand timeseries on the mapped junction.
+For WNTR models, including those loaded from EPANET INP files, parameter
+bindings currently target pipe diameter, diameter multiplier,
+roughness, and initial status; junction base demand or a scalar multiplier; a
+complete named demand pattern; pump speed, initial status, or a common multiplier
+on existing pump HEAD-curve head ordinates; tank initial level; and supported
+valve settings and initial statuses. Supported valve types are PRV, PSV, FCV,
+TCV, GPV, and PBV. A junction base-demand binding requires exactly one demand
+timeseries on that junction. Pattern selection uses a complete pattern already
+present on the model; it does not fit, generate, or reconstruct a profile.
+
+Initial pipe, pump, and valve status mappings set input state only and do not
+rewrite existing WNTR control rules; a control may subsequently override an
+initial state. A closed link is an operational or asset-state scenario on the
+selected model, not a topology change. Skeletonization, demand-model-form choice
+(including DD/PDD), and other structural alternatives are not selected or
+applied by these mappings.
 
 Surge topology is fixed in the mapping; sampled parameters may control supported
 physical values such as tank area, height, or initial level. A fresh model is
@@ -222,8 +246,17 @@ and [installation requirements](installation.md).
 
 ## Limitations
 
-- Values are assumed to use the target model's units; no unit conversion is
-  performed.
+- Values are assumed to use the units represented by the mapped WNTR model
+  properties; HydroForge does not convert units. Confirm the WNTR model's unit
+  convention before assigning values; an EPANET INP file's declared units do
+  not imply that HydroForge will convert mapped values.
+- This workflow does not provide model calibration, posterior inference,
+  observation-data assimilation, state estimation, forecasting, control
+  optimization, or model-structure selection.
+- Demand-profile inputs must be supplied as complete named WNTR patterns.
+  Automatic profile fitting, reconstruction, and profile-generation methods
+  are outside the current implementation; candidate methods are recorded in
+  [future planned work](future-planned-work.md).
 - Parameter correlations and dependent marginals are supported through version
   3.0 dependence groups and `SamplingPlan`; specifications without those
   sections retain independent marginals. See
