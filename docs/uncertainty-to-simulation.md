@@ -158,6 +158,36 @@ definition takes precedence. The effective sensor seeds are kept in result
 provenance. `DriftSensor` advances its offset using elapsed simulation time and
 has isolated state per measurement.
 
+`FirstOrderLowPassSensor` adds a causal first-order response approximation
+that can be composed with static effects. Configure `sampling_interval_s` in
+seconds and `cutoff_frequency_hz` in hertz; the cutoff must be below the
+sampling Nyquist frequency. The corresponding time constant is
+`1 / (2 pi cutoff_frequency_hz)`. The filter assumes uniformly spaced samples
+and uses an exact, stable zero-order-hold discretization. Pressure and other
+signal values retain their input units. By default, its first output starts at
+the first input sample; `initial_value` can instead set the pre-record output
+state. Each call is an independent record, so filter state is not carried
+across calls. This generic model is not calibrated to a specific transducer
+and adds no noise or quantization.
+
+For example, the dynamic response can be chained with a separate noise model:
+
+```python
+from hydroforge.measurements import (
+    CompositeSensor,
+    FirstOrderLowPassSensor,
+    RandomNoiseSensor,
+)
+
+sensor = CompositeSensor(
+    FirstOrderLowPassSensor(
+        sampling_interval_s=0.1,
+        cutoff_frequency_hz=1.0,
+    ),
+    RandomNoiseSensor(sigma=0.05, seed=7),
+)
+```
+
 ## 5. Save and reload a realization
 
 `save_realization(instance, directory)` writes a per-realization bundle with a
