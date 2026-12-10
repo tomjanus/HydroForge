@@ -12,6 +12,7 @@ from hydroforge.measurements import (
     DeadBandSensor,
     DriftSensor,
     FixedPrecisionSensor,
+    FirstOrderLowPassSensor,
     OffsetSensor,
     PerfectSensor,
     RandomNoiseSensor,
@@ -55,6 +56,7 @@ _SENSOR_CLASSES: tuple[type[Sensor], ...] = (
     DeadBandSensor,
     SaturationSensor,
     DriftSensor,
+    FirstOrderLowPassSensor,
     CompositeSensor,
 )
 

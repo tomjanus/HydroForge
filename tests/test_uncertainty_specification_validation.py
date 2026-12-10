@@ -198,9 +198,10 @@ def test_sensor_type_names_lists_canonical_types_only():
 
     names = sensor_type_names()
 
-    assert len(names) == 9
+    assert len(names) == 10
     assert all(not name.endswith("Sensor") for name in names)
     assert "FixedPrecision" in names
+    assert "FirstOrderLowPass" in names
     assert "Composite" in names
 
 

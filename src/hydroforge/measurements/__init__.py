@@ -20,6 +20,7 @@ from .models import (
     DeadBandSensor,
     SaturationSensor,
     DriftSensor,
+    FirstOrderLowPassSensor,
     CompositeSensor,
 )
 from .window import BaseWindowAverager, WindowAverager, MovingWindowAverager
@@ -34,6 +35,7 @@ __all__ = [
     "DeadBandSensor",
     "SaturationSensor",
     "DriftSensor",
+    "FirstOrderLowPassSensor",
     "CompositeSensor",
     "BaseWindowAverager",
     "WindowAverager",
