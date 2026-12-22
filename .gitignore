@@ -232,3 +232,4 @@ prompt/
 !.opencode/skills/ci-gate-local/SKILL.md
 .skill-manager.json
 .gituntracked
+literature/
