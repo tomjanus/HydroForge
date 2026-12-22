@@ -22,9 +22,9 @@ value as a fallback; a conflicting explicit type is rejected. A categorical
 label is not converted to an arbitrary number to make it fit a numerical
 sampler.
 
-Unit-space designs provide values \(u_j\in[0,1]\). For a parameter with
-cumulative distribution function \(F_j\), its quantile mapping is
-\(x_j=F_j^{-1}(u_j)\). In the parameter API, the unit coordinate is passed
+Unit-space designs provide values $u_j\in[0,1]$. For a parameter with
+cumulative distribution function $F_j$, its quantile mapping is
+$x_j=F_j^{-1}(u_j)$. In the parameter API, the unit coordinate is passed
 through the configured uncertainty transform around the nominal value. For
 example, an additive transform applies a sampled offset to that nominal value.
 Non-stochastic parameters remain fixed; discrete transforms map intervals of
@@ -36,14 +36,14 @@ $$
 Z\sim\mathcal{N}(0,R),\qquad U_j=\Phi(Z_j),\qquad X_j=F_j^{-1}(U_j),
 $$
 
-where \(R\) is the supplied latent-normal correlation matrix. It is not, in
+where $R$ is the supplied latent-normal correlation matrix. It is not, in
 general, the Pearson or rank-correlation matrix of the transformed values.
 Supported group members are continuous numerical, ordered discrete, and
 binary parameters. Nominal categorical parameters are unsupported. For
 discrete/binary marginals, several latent values can map to the same state.
 For a bivariate Gaussian copula with non-degenerate pairwise latent
-correlation \(|\rho|<1\), the asymptotic upper and lower tail-dependence
-coefficients are both zero. The degenerate boundary \(\rho=1\) is an exception:
+correlation $|\rho|<1$, the asymptotic upper and lower tail-dependence
+coefficients are both zero. The degenerate boundary $\rho=1$ is an exception:
 the two uniform variables coincide and both coefficients are one. See
 [Nelsen (2006)](references.md#dependence-and-copula-background). See the
 [sampling guide](sampling-strategies.md) for matrix validation and the exact
@@ -89,37 +89,37 @@ independent inputs. For dependent inputs, an attribution estimand designed for
 dependence, such as a Shapley effect, may be appropriate, but that analysis is
 external to HydroForge.
 
-For IID Monte Carlo samples \(Y_1,\ldots,Y_N\) from a target distribution, the
+For IID Monte Carlo samples $Y_1,\ldots,Y_N$ from a target distribution, the
 sample mean
 
 $$
 \bar{Y}=\frac{1}{N}\sum_{i=1}^{N}Y_i
 $$
 
-is unbiased for \(\mathbb{E}[Y]\). If the samples are independent and
-identically distributed and \(Y\) has finite variance, the estimated standard
-error is \(s_Y/\sqrt{N}\), where \(s_Y\) is the sample standard deviation.
+is unbiased for $\mathbb{E}[Y]$. If the samples are independent and
+identically distributed and $Y$ has finite variance, the estimated standard
+error is $s_Y/\sqrt{N}$, where $s_Y$ is the sample standard deviation.
 These assumptions do not apply automatically to arbitrary weighted, nested,
 stratified, or single-sequence QMC designs.
 
-For an event \(A\), the IID indicator estimator is
+For an event $A$, the IID indicator estimator is
 
 $$
 \hat{p}=\frac{1}{N}\sum_{i=1}^{N}\mathbf{1}\{Y_i\in A\}.
 $$
 
-Under IID sampling, its variance is \(p(1-p)/N\). A zero event count does not
-prove that \(p=0\). Rare events can be poorly resolved by direct Monte Carlo
+Under IID sampling, its variance is $p(1-p)/N$. A zero event count does not
+prove that $p=0$. Rare events can be poorly resolved by direct Monte Carlo
 under a limited run budget.
 
-For a finite mixture with branches \(b\), branch probabilities \(p_b\), and
-conditional means \(\mu_b=\mathbb{E}[Y\mid b]\), the target is
+For a finite mixture with branches $b$, branch probabilities $p_b$, and
+conditional means $\mu_b=\mathbb{E}[Y\mid b]$, the target is
 
 $$
 \mu=\sum_b p_b\mu_b.
 $$
 
-With independent conditional samples \(Y_{b,1},\ldots,Y_{b,n_b}\) in each
+With independent conditional samples $Y_{b,1},\ldots,Y_{b,n_b}$ in each
 represented branch, the branch-stratified estimator is
 
 $$
@@ -128,9 +128,9 @@ $$
 \bar{Y}_b=\frac{1}{n_b}\sum_{i=1}^{n_b}Y_{b,i}.
 $$
 
-Its design weights are \(p_b/n_b\). If the conditional variances are finite,
+Its design weights are $p_b/n_b$. If the conditional variances are finite,
 and branch samples are independent, its variance is
-\(\sum_b p_b^2\sigma_b^2/n_b\); estimating that variance requires the
+$\sum_b p_b^2\sigma_b^2/n_b$; estimating that variance requires the
 within-branch sample variances and positive allocation to the branches included
 in the target. HydroForge emits scenario weights but does not calculate this
 variance or a confidence interval.
