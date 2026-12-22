@@ -1,7 +1,7 @@
 ---
 description: Provides independent scientific reasoning for water-distribution, hydraulic modelling, leak detection in water-distribution networks, optimisation.
 mode: subagent
-model: opencode-go/beam-free
+model: opencode-go/gpt-6-luna
 permissions:
   - action: edit
     resource: "*"
@@ -80,8 +80,8 @@ Return concise, technically precise findings that the main agent can use.
 
 ## Model escalation
 
-Primary model: `opencode-go/beam-free`.
+Primary model: `opencode-go/gpt-6-luna`.
 
-Ladder: `beam-free` → `escalation-cheap` → `escalation-main` (inherits the current main session model).
+Ladder: `gpt-6-luna` → `escalation-cheap` → `escalation-main` (inherits the current main session model).
 
 If the inherited model also fails, stop, report the failure and the unfinished analysis, and name no further fallback. Never invent physical parameters, experimental results, literature claims, or citations.
