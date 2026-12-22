@@ -19,8 +19,11 @@ single-context. See `docs/agents/domain.md`.
 - Prefer symbol lookup and reference search over reading entire files.
 - Use call hierarchy and dependency analysis when tracing execution.
 - Use native grep/glob for text searches and filesystem discovery.
-- Load the `python-repository-exploration` skill for substantial repository
-  investigation when it is available.
+- Use serena mcp server for repository for navigating, editing and refactoring code
+
+### PDF file processing
+
+ - For extracting information from pdf documents use the pdf mcp server.
 
 ### Subagent delegations
 
@@ -39,4 +42,5 @@ Escalation ladders: non-writing agents use `primary → escalation-cheap → esc
 
 ### Workflow guidelines
 
-See `WORKFLOW_GUIDELINES.md`
+Follow the workflow given in `WORKFLOW_GUIDELINES.md`.
+If you feel like the feature is too small to implement the entire workflow, i.e. that it would be an overkill, **always ask** first before making the decision.
