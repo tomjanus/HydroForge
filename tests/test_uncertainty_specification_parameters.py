@@ -428,9 +428,7 @@ def test_importing_parameter_spec_does_not_import_wdn():
     import sys
 
     for module in list(sys.modules):
-        if module == "hydroforge.wdn" or module.startswith(
-            "hydroforge.wdn."
-        ):
+        if module == "hydroforge.wdn" or module.startswith("hydroforge.wdn."):
             del sys.modules[module]
 
     import hydroforge.uncertainty.specification  # noqa: F401

@@ -122,9 +122,8 @@ def test_generic_uncertainty_package_does_not_require_optional_backends(monkeypa
     monkeypatch.setattr(builtins, "__import__", guarded_import)
 
     for module_name in list(sys.modules):
-        if (
-            module_name == "hydroforge.wdn.uncertainty"
-            or module_name.startswith("hydroforge.wdn.uncertainty.")
+        if module_name == "hydroforge.wdn.uncertainty" or module_name.startswith(
+            "hydroforge.wdn.uncertainty."
         ):
             del sys.modules[module_name]
 

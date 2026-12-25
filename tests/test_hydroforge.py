@@ -25,9 +25,7 @@ def test_generic_packages_do_not_import_wdn():
     # Drop any previously imported wdn modules so the assertion is
     # not affected by test ordering (e.g. backend tests import it).
     for module in list(sys.modules):
-        if module == "hydroforge.wdn" or module.startswith(
-            "hydroforge.wdn."
-        ):
+        if module == "hydroforge.wdn" or module.startswith("hydroforge.wdn."):
             del sys.modules[module]
 
     import hydroforge.auxiliary  # noqa: F401
