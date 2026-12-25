@@ -27,7 +27,9 @@ def _has_gold_scatter_at(ax, xy) -> bool:
     for collection in ax.collections:
         if not isinstance(collection, PathCollection):
             continue
-        offsets = [tuple(float(v) for v in offset) for offset in collection.get_offsets()]
+        offsets = [
+            tuple(float(v) for v in offset) for offset in collection.get_offsets()
+        ]
         if tuple(float(v) for v in xy) not in offsets:
             continue
         for facecolor in collection.get_facecolors():
@@ -43,7 +45,10 @@ def _has_distinct_edge_colours(ax) -> bool:
             if len({float(v) for v in array}) == len(array):
                 return True
         if hasattr(collection, "get_colors"):
-            colours = [tuple(round(float(v), 6) for v in row) for row in collection.get_colors()]
+            colours = [
+                tuple(round(float(v), 6) for v in row)
+                for row in collection.get_colors()
+            ]
             if len(colours) >= 2 and len(set(colours)) == len(colours):
                 return True
     return False
