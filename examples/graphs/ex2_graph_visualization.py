@@ -3,6 +3,7 @@
 import tempfile
 import pathlib
 import networkx as nx
+import matplotlib.pyplot as plt
 from rich import print as rprint
 from hydroforge.wdn.visualization.network import EPANETGraphPlotter
 
@@ -138,6 +139,7 @@ def main():
         plotter.plot(
             title="Demo Network - Basic View", show_labels=True, show_legend=True
         )
+        plt.show()
 
     except KeyboardInterrupt:
         rprint("[yellow]\n⚠ Visualization skipped by user[/yellow]")
@@ -159,6 +161,7 @@ def main():
             show_labels=True,
             show_legend=True,
         )
+        plt.show()
 
     except KeyboardInterrupt:
         rprint("[yellow]⚠ Skipped[/yellow]")
@@ -175,6 +178,7 @@ def main():
             show_labels=False,
             show_legend=True,
         )
+        plt.show()
 
     except KeyboardInterrupt:
         rprint("[yellow]⚠ Skipped[/yellow]")
@@ -190,6 +194,7 @@ def main():
             show_edge_labels=True,
             show_legend=True,
         )
+        plt.show()
 
     except KeyboardInterrupt:
         rprint("[yellow]⚠ Skipped[/yellow]")
@@ -209,12 +214,13 @@ def main():
 
         rprint(f"Saving plot to temporary file: [cyan]{output_path}[/cyan]")
 
-        plotter.plot(
+        fig, _ax = plotter.plot(
             title="Demo Network - Saved Visualization",
             sensors=test_sensors,
             pipe_color_property="len",
             save_path=output_path,
         )
+        plt.close(fig)
 
         if output_path.exists():
             rprint("✅ Plot saved successfully!")

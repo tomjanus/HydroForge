@@ -1,5 +1,6 @@
 """ """
 
+import matplotlib.pyplot as plt
 from rich import print as rprint
 from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
 from hydroforge.wdn.visualization.network import EPANETGraphPlotter
@@ -22,6 +23,7 @@ def main():
     rprint(f"   Edges: {len(G2.edges())}")
     # Optionally draw the graph (comment out if running in headless environment)
     EPANETGraphPlotter(G2).plot("L-Town Network", show_labels=False)
+    plt.show()
     rprint(G2)
     distance_df_G2 = G2.shortest_distances_all_nodes(as_dataframe=True)
     rprint("\n🔒 `shortest_distances_all_nodes` -- formerly `distance_nodes`:")

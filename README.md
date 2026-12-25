@@ -288,6 +288,7 @@ EPANETNetworkModelIO.to_inp_file(network, "modified.inp")
 ### Graphs
 
 ```python
+import matplotlib.pyplot as plt
 from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
 from hydroforge.wdn.visualization.network import EPANETGraphPlotter
 
@@ -295,7 +296,8 @@ network = EPANETNetworkGraph.from_epanet_file("network.inp")
 print(network.find_total_length())
 print(network.find_bridges())
 
-EPANETGraphPlotter(network).plot(title="Water network")
+fig, _ = EPANETGraphPlotter(network).plot(title="Water network")
+plt.show()
 ```
 
 ## Examples
