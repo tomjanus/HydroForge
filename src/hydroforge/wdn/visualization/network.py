@@ -4,20 +4,13 @@ from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
 from typing import Optional, Any
 import pathlib
 from dataclasses import dataclass
-import matplotlib
+
+# Backend selection is the caller's responsibility and must happen before pyplot is imported.
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 from matplotlib.lines import Line2D
 import networkx as nx
 from rich import print as rprint
-
-try:
-    matplotlib.use("TkAgg")
-except ImportError:
-    # Headless environment (no Tk/display): keep matplotlib's default
-    # backend so importing this module (e.g. via hydroforge.wdn) does not
-    # fail; interactive display simply will not be available.
-    pass
 
 
 @dataclass
@@ -133,25 +126,33 @@ class EPANETGraphPlotter:
         show_edge_labels: bool = False,
         pipe_color_property: Optional[str] = None,
         save_path: Optional[pathlib.Path] = None,
+        source: Optional[str] = None,
         **kwargs,
-    ) -> None:
+    ) -> tuple[Any, Any]:
         """Visualize the water distribution network graph with comprehensive styling options.
 
         This unified method combines visualization of the network structure with optional
-        sensor highlighting, pipe coloring by properties, and flexible output options.
+        sensor and transient source highlighting, pipe coloring by properties, and flexible
+        output options.
 
         Args:
             title (Optional[str]): Plot title. Defaults to 'Water Distribution Network'.
             sensors (Optional[list]): List of sensor node IDs to highlight with star markers.
                 If None, no sensors are highlighted.
+            source (Optional[str]): Transient source node ID to highlight with a gold star.
+                If None or not in the graph, no source marker is drawn.
             show_labels (bool): Whether to show node labels. Auto-disabled for networks > 150 nodes.
-            show_legend (bool): Whether to show legend for node/edge types and sensors.
+            show_legend (bool): Whether to show legend for node/edge types, sensors, and source.
             show_edge_labels (bool): Whether to show edge length labels. Auto-enabled only
                 for small networks (<= 60 visible edges) when True.
             pipe_color_property (Optional[str]): Edge attribute for pipe coloring.
-                Common options: 'len' (length), 'diameter', 'Wei' (length/diameter weight).
-                If None or all values identical, pipes drawn in uniform gray.
+                Any edge attribute is accepted, such as 'len', 'dia', or 'Wei', as well as
+                caller-supplied attributes such as 'flow' or 'wavespeed' set on graph edges
+                beforehand. If None or all values identical, pipes are drawn in uniform gray.
             save_path (Optional[pathlib.Path]): Path to save plot image (300 DPI PNG). If None, displays plot.
+
+        Returns:
+            tuple[Any, Any]: The Matplotlib figure and axes.
         """
         pos = self._get_node_positions()
         # Prepare sensors list
@@ -160,13 +161,14 @@ class EPANETGraphPlotter:
         except (AttributeError, TypeError):
             sensor_nodes = []
         sensors = [n for n in sensor_nodes if n in self.graph.nodes()]
+        source_node = source if source in self.graph.nodes() else None
         # Create the plot
         fig, ax = plt.subplots(figsize=kwargs.get("figsize", (14, 9)))
-        # Group nodes by type (accounting for sensors)
+        # Group nodes by type (accounting for overlays)
         nodes_by_type: dict[str, list] = {}
         for _node, _node_attrs in self.graph.nodes(data=True):
-            # Skip sensors - they'll be drawn separately as overlays
-            if _node in sensors:
+            # Skip overlaid nodes - they'll be drawn separately.
+            if _node in sensors or (source_node is not None and _node == source_node):
                 continue
             _node_type = _node_attrs.get("node_type", "JUNCTION")
             nodes_by_type.setdefault(_node_type, []).append(_node)
@@ -358,6 +360,31 @@ class EPANETGraphPlotter:
                     )
                 )
 
+        # Overlay the transient source above sensors and regular nodes.
+        if source_node is not None and source_node in pos:
+            ax.scatter(
+                [pos[source_node][0]],
+                [pos[source_node][1]],
+                s=350,
+                c="#ffd700",
+                marker="*",
+                edgecolors="black",
+                linewidths=0.8,
+                zorder=6,
+            )
+            legend_elements.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="*",
+                    color="w",
+                    label="Transient source",
+                    markerfacecolor="#ffd700",
+                    markeredgecolor="k",
+                    markersize=14,
+                )
+            )
+
         # Add edge types to legend
         for edge_type in ["PUMP", "VALVE"]:
             if edge_type in edges_by_type:
@@ -397,6 +424,7 @@ class EPANETGraphPlotter:
             plt.close(fig)
         else:
             plt.show()
+        return fig, ax
 
 
 if __name__ == "__main__":
