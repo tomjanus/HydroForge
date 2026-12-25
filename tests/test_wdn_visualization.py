@@ -1,5 +1,7 @@
 """Tests for EPANET network visualization."""
 
+from typing import Any, cast
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -27,12 +29,13 @@ def _has_gold_scatter_at(ax, xy) -> bool:
     for collection in ax.collections:
         if not isinstance(collection, PathCollection):
             continue
+        collection_any = cast(Any, collection)
         offsets = [
-            tuple(float(v) for v in offset) for offset in collection.get_offsets()
+            tuple(float(v) for v in offset) for offset in collection_any.get_offsets()
         ]
         if tuple(float(v) for v in xy) not in offsets:
             continue
-        for facecolor in collection.get_facecolors():
+        for facecolor in collection_any.get_facecolors():
             if all(abs(float(a) - b) < 1e-6 for a, b in zip(facecolor, gold)):
                 return True
     return False
