@@ -210,18 +210,12 @@ def test_dynamic_backend_artifact_dispatch_and_config_round_trip(tmp_path, monke
         def run(self, model):
             return model
 
-    fake_backend_module = types.ModuleType(
-        "hydroforge.wdn.backends.tsnetplus_backend"
-    )
+    fake_backend_module = types.ModuleType("hydroforge.wdn.backends.tsnetplus_backend")
     fake_backend_module.TSNetPlusBackend = FakeBackend
-    fake_tsnetplus_module = types.ModuleType(
-        "hydroforge.wdn.backends.tsnetplus"
-    )
+    fake_tsnetplus_module = types.ModuleType("hydroforge.wdn.backends.tsnetplus")
     fake_tsnetplus_module.__path__ = []
     fake_tsnetplus_module.TSNetSPlusSimulator = FakeTSNetPlusSimulator
-    fake_config_module = types.ModuleType(
-        "hydroforge.wdn.backends.tsnetplus.config"
-    )
+    fake_config_module = types.ModuleType("hydroforge.wdn.backends.tsnetplus.config")
     fake_config_module.TSNetPlusConfig = FakeTSNetPlusConfig
     monkeypatch.setitem(
         sys.modules,
@@ -413,9 +407,7 @@ def test_ptsnet_bundle_restores_interior_request_and_sensor_pipeline(
     import sys
     import types
 
-    fake_backend_module = types.ModuleType(
-        "hydroforge.wdn.backends.ptsnet_backend"
-    )
+    fake_backend_module = types.ModuleType("hydroforge.wdn.backends.ptsnet_backend")
     fake_backend_module.PTSNetBackend = FakeBackend
     monkeypatch.setitem(
         sys.modules,
