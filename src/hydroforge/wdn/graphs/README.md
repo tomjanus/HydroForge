@@ -124,6 +124,7 @@ from this package:
 
 ```python
 import pathlib
+import matplotlib.pyplot as plt
 from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
 from hydroforge.wdn.visualization.network import EPANETGraphPlotter
 
@@ -139,6 +140,7 @@ fig, ax = plotter.plot(
     pipe_color_property="len",
     save_path=pathlib.Path("out/network.png"),
 )
+plt.close(fig)
 ```
 
 `plot()` signature:
@@ -161,8 +163,9 @@ plot(
 - `show_edge_labels` is effective only for small visible edge sets and must be
   requested explicitly.
 - `pipe_color_property` selects an edge attribute (`"len"`, `"dia"`, `"Wei"`,
-  or a custom attribute such as caller-supplied `"flow"`); `None` draws
-  uniform grey pipes.
+  or a custom attribute such as caller-supplied `"flow"` or `"wavespeed"`);
+  `None` draws uniform grey pipes. Custom values must already be set on graph
+  edges; the plotter does not derive flow or wave speed from an `.inp` file.
 - `source` is a single node ID drawn as a gold star (legend entry
   `"Transient source"`); a node absent from the graph is silently ignored.
 - `save_path` writes a 300 DPI PNG. `plot()` returns `(fig, ax)` and never
