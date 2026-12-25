@@ -12,8 +12,8 @@ import wntr
 
 from hydroforge.sampling import SamplingPlan
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
-from hydroforge.wdn_modelling.uncertainty.wntr_mapping import WNTRModelMapper
+from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
+from hydroforge.wdn.uncertainty.wntr_mapping import WNTRModelMapper
 
 SCENARIO_COUNT = 4
 RANDOM_SEED = 2026

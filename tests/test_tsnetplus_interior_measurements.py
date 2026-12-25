@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from hydroforge.wdn_modelling.backends.tsnetplus.interior import (
+from hydroforge.wdn.backends.tsnetplus.interior import (
     InteriorCaptureSpec,
     interpolate_interior,
     read_interior_index,
@@ -104,7 +104,7 @@ def _expected_inner_pipe(
 
 
 def test_capture_interior_locations_captures_selected_scalar(monkeypatch):
-    from hydroforge.wdn_modelling.backends.tsnetplus.interior import (
+    from hydroforge.wdn.backends.tsnetplus.interior import (
         InteriorCaptureSpec,
         capture_interior_locations,
     )
@@ -157,7 +157,7 @@ def test_capture_interior_locations_captures_selected_scalar(monkeypatch):
 
 
 def test_capture_restores_inner_pipe_on_success_and_exception(monkeypatch):
-    from hydroforge.wdn_modelling.backends.tsnetplus.interior import (
+    from hydroforge.wdn.backends.tsnetplus.interior import (
         InteriorCaptureSpec,
         capture_interior_locations,
     )
@@ -190,7 +190,7 @@ def test_capture_restores_inner_pipe_on_success_and_exception(monkeypatch):
 
 
 def test_nested_capture_restores_previous_wrapper(monkeypatch):
-    from hydroforge.wdn_modelling.backends.tsnetplus.interior import (
+    from hydroforge.wdn.backends.tsnetplus.interior import (
         InteriorCaptureSpec,
         capture_interior_locations,
     )
@@ -219,7 +219,7 @@ def test_nested_capture_restores_previous_wrapper(monkeypatch):
 
 
 def test_capture_rejects_signature_mismatch(monkeypatch):
-    from hydroforge.wdn_modelling.backends.tsnetplus.interior import (
+    from hydroforge.wdn.backends.tsnetplus.interior import (
         InteriorCaptureSpec,
         capture_interior_locations,
     )

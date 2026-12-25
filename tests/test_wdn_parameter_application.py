@@ -6,7 +6,7 @@ import pytest
 import wntr
 from wntr.network.base import LinkStatus
 
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.uncertainty import (
     ParameterApplicationError,
     WNTRParameterAdapter,
     WNTRParameterBinding,

@@ -423,16 +423,16 @@ def test_rtol_is_not_a_document_parameter():
         UncertaintySpecification.from_dict(document)
 
 
-def test_importing_parameter_spec_does_not_import_wdn_modelling():
+def test_importing_parameter_spec_does_not_import_wdn():
     """The parameter layer is generic; importing it must not pull in WDN code."""
     import sys
 
     for module in list(sys.modules):
-        if module == "hydroforge.wdn_modelling" or module.startswith(
-            "hydroforge.wdn_modelling."
+        if module == "hydroforge.wdn" or module.startswith(
+            "hydroforge.wdn."
         ):
             del sys.modules[module]
 
     import hydroforge.uncertainty.specification  # noqa: F401
 
-    assert not any(name.startswith("hydroforge.wdn_modelling") for name in sys.modules)
+    assert not any(name.startswith("hydroforge.wdn") for name in sys.modules)

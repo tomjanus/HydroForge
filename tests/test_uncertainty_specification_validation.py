@@ -232,16 +232,16 @@ def test_single_validation_error_exposes_its_path():
     assert exc.value.path == "sensors.sensor1.parameters.delta_y"
 
 
-def test_specification_layer_does_not_import_wdn_modelling():
+def test_specification_layer_does_not_import_wdn():
     """The specification layer is generic and must not pull in WDN modelling."""
     import sys
 
     for module in list(sys.modules):
-        if module == "hydroforge.wdn_modelling" or module.startswith(
-            "hydroforge.wdn_modelling."
+        if module == "hydroforge.wdn" or module.startswith(
+            "hydroforge.wdn."
         ):
             del sys.modules[module]
 
     import hydroforge.uncertainty.specification  # noqa: F401
 
-    assert not any(name.startswith("hydroforge.wdn_modelling") for name in sys.modules)
+    assert not any(name.startswith("hydroforge.wdn") for name in sys.modules)

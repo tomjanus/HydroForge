@@ -11,7 +11,7 @@ from typing import Any
 
 from hydroforge.sampling import SamplingPlan, SamplingStrategy
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling import GenericModelMapper
+from hydroforge.wdn import GenericModelMapper
 
 
 def build_specification() -> UncertaintySpecification:

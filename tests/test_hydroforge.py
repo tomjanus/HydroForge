@@ -13,20 +13,20 @@ def test_version():
     assert hasattr(hydroforge, "__version__")
 
 
-def test_generic_packages_do_not_import_wdn_modelling():
-    """Layering rule: generic packages must never import hydroforge.wdn_modelling.
+def test_generic_packages_do_not_import_wdn():
+    """Layering rule: generic packages must never import hydroforge.wdn.
 
     Importing :mod:`hydroforge.auxiliary`, :mod:`hydroforge.uncertainty`,
     :mod:`hydroforge.measurements` and :mod:`hydroforge.sampling` must not pull
-    in the WDN / EPANET-specific :mod:`hydroforge.wdn_modelling` package.
+    in the WDN / EPANET-specific :mod:`hydroforge.wdn` package.
     """
     import sys
 
-    # Drop any previously imported wdn_modelling modules so the assertion is
+    # Drop any previously imported wdn modules so the assertion is
     # not affected by test ordering (e.g. backend tests import it).
     for module in list(sys.modules):
-        if module == "hydroforge.wdn_modelling" or module.startswith(
-            "hydroforge.wdn_modelling."
+        if module == "hydroforge.wdn" or module.startswith(
+            "hydroforge.wdn."
         ):
             del sys.modules[module]
 
@@ -35,8 +35,8 @@ def test_generic_packages_do_not_import_wdn_modelling():
     import hydroforge.measurements  # noqa: F401
     import hydroforge.sampling  # noqa: F401
 
-    assert "hydroforge.wdn_modelling" not in sys.modules
-    assert not any(name.startswith("hydroforge.wdn_modelling") for name in sys.modules)
+    assert "hydroforge.wdn" not in sys.modules
+    assert not any(name.startswith("hydroforge.wdn") for name in sys.modules)
 
 
 def test_legacy_top_level_packages_are_not_importable():
@@ -60,7 +60,7 @@ def test_legacy_top_level_packages_are_not_importable():
 
 def test_tsnet_config_uses_canonical_name_only():
     """The TSNet config alias is not retained after the module migration."""
-    from hydroforge.wdn_modelling.backends.tsnet import config
+    from hydroforge.wdn.backends.tsnet import config
 
     assert hasattr(config, "TSNetConfig")
     assert not hasattr(config, "TSNetSimulatorConfig")
@@ -68,7 +68,7 @@ def test_tsnet_config_uses_canonical_name_only():
 
 def test_backend_name_is_a_string_enum():
     """Backend names retain StrEnum-compatible string behavior."""
-    from hydroforge.wdn_modelling.backends import BackendName
+    from hydroforge.wdn.backends import BackendName
 
     assert isinstance(BackendName.WNTR, str)
     assert BackendName.WNTR == "wntr"

@@ -19,14 +19,15 @@ hydroforge/
 ├── sampling/                    # GENERIC: Monte Carlo, LHS, Sobol, Halton and structured samplers
 ├── measurements/                # GENERIC: Sensor / measurement imperfection models
 │
-└── wdn_modelling/               # WDN / EPANET-specific modelling
+└── wdn/               # WDN / EPANET-specific modelling
     ├── __init__.py              # Convenience re-exports (get_backend, EPANETNetworkGraph, ...)
     ├── backends/                # WNTR, EPANET, TSNet, TSNetPlus and PTSNet facade
     ├── epanetfile_io/           # Typed EPANET .inp parsing, editing and writing
-    ├── graphs/                  # EPANETNetworkGraph and EPANETGraphPlotter
+    ├── graphs/                  # EPANETNetworkGraph
+    ├── visualization/           # EPANETGraphPlotter
     ├── modifiers/               # WNTR model and graph modifiers
     ├── networks/                # Component selectors and JunctionLeaks
-    └── measurement_placement/   # Sensor placement and sensor-network graph (depends on graphs)
+    └── measurements/   # Sensor placement and sensor-network graph (depends on graphs)
 ```
 
 ## Supported entry points
@@ -70,7 +71,7 @@ print(WindowAverager(window_size=2).average([1.0, 1.1, 0.9, 1.2]))
 ### Simulation backends
 
 ```python
-from hydroforge.wdn_modelling.backends import get_backend
+from hydroforge.wdn.backends import get_backend
 
 backend = get_backend("wntr")
 model = backend.load_model("network.inp")
@@ -85,16 +86,16 @@ see `spec/0002-code-review-remediation.md`.
 
 ### EPANET files, graphs and sensor placement
 
-- `hydroforge.wdn_modelling.epanetfile_io` provides `EPANETFileIO` for low-level tokenized
+- `hydroforge.wdn.epanetfile_io` provides `EPANETFileIO` for low-level tokenized
   sections and `EPANETNetworkModelIO` / `EPANETNetworkModel` for a typed,
   editable model.
-- `hydroforge.wdn_modelling.graphs` provides `EPANETNetworkGraph` and
-  `EPANETGraphPlotter`.
-- `hydroforge.wdn_modelling.measurement_placement` provides the placement
+- `hydroforge.wdn.graphs` provides `EPANETNetworkGraph`.
+- `hydroforge.wdn.visualization` provides `EPANETGraphPlotter`.
+- `hydroforge.wdn.measurements` provides the placement
   strategies and `SensorPlacer`.
-- `hydroforge.wdn_modelling.networks` provides model component selectors and
+- `hydroforge.wdn.networks` provides model component selectors and
   `JunctionLeaks`; model and graph modification classes live in
-  `hydroforge.wdn_modelling.modifiers`.
+  `hydroforge.wdn.modifiers`.
 
 ## Legacy and incomplete packages
 
@@ -103,7 +104,7 @@ see `spec/0002-code-review-remediation.md`.
 
 The legacy `hydroforge.simulation`, `hydroforge.scenario_generation`,
 `hydroforge.topology`, and `hydroforge.uncertainty_sampling` packages have been
-removed from the source tree. `hydroforge.wdn_modelling.backends` is the sole
+removed from the source tree. `hydroforge.wdn.backends` is the sole
 supported simulation implementation and `hydroforge.sampling` is the canonical
 sampling package; see
 [`spec/SPEC-legacy-surface-retirement.md`](../../spec/SPEC-legacy-surface-retirement.md)
@@ -115,11 +116,11 @@ for the retirement record.
 - [`uncertainty/README.md`](uncertainty/README.md)
 - [`sampling/README.md`](sampling/README.md)
 - [`measurements/README.md`](measurements/README.md)
-- [`wdn_modelling/backends/README.md`](wdn_modelling/backends/README.md)
-- [`wdn_modelling/epanetfile_io/README.md`](wdn_modelling/epanetfile_io/README.md)
-- [`wdn_modelling/graphs/README.md`](wdn_modelling/graphs/README.md)
-- [`wdn_modelling/networks/README.md`](wdn_modelling/networks/README.md)
-- [`wdn_modelling/modifiers/README.md`](wdn_modelling/modifiers/README.md)
+- [`wdn/backends/README.md`](wdn/backends/README.md)
+- [`wdn/epanetfile_io/README.md`](wdn/epanetfile_io/README.md)
+- [`wdn/graphs/README.md`](wdn/graphs/README.md)
+- [`wdn/networks/README.md`](wdn/networks/README.md)
+- [`wdn/modifiers/README.md`](wdn/modifiers/README.md)
 
 ## License
 

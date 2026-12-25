@@ -45,7 +45,7 @@ The `original` exception is included in `str()` and `log()` output when
 
 > `exceptions.py` currently defines only `UserConfigLoadException`. There is no
 > `EPANETFileParserError`; EPANET parsing lives in
-> `hydroforge.wdn_modelling.epanetfile_io`.
+> `hydroforge.wdn.epanetfile_io`.
 
 ---
 
@@ -224,8 +224,8 @@ def expensive() -> int:
 
 ## Related Modules
 
-- EPANET `.inp` parsing and writing: `hydroforge.wdn_modelling.epanetfile_io`
-- Network graph construction: `hydroforge.wdn_modelling.graphs`
+- EPANET `.inp` parsing and writing: `hydroforge.wdn.epanetfile_io`
+- Network graph construction: `hydroforge.wdn.graphs`
 - Sampling and uncertainty: `hydroforge.sampling` (requires `SALib`)
 
 ---

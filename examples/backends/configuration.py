@@ -6,10 +6,10 @@ from typing import Any
 from rich.console import Console
 from rich.table import Table
 
-from hydroforge.wdn_modelling.backends.ptsnet.config import PTSNetConfig
-from hydroforge.wdn_modelling.backends.tsnet.config import TSNetConfig
-from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
-from hydroforge.wdn_modelling.backends.wntr.config import (
+from hydroforge.wdn.backends.ptsnet.config import PTSNetConfig
+from hydroforge.wdn.backends.tsnet.config import TSNetConfig
+from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
+from hydroforge.wdn.backends.wntr.config import (
     EPANETSimulatorConfig,
     WNTRSimulatorConfig,
 )

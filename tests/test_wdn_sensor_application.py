@@ -12,9 +12,9 @@ from hydroforge.uncertainty.specification import (
     SensorDefinition,
     SpecificationValidationError,
 )
-from hydroforge.wdn_modelling.backends.wntr.results import WNTRSimulationResults
-from hydroforge.wdn_modelling.backends.wntr.simulator import WNTRSimulator
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.backends.wntr.results import WNTRSimulationResults
+from hydroforge.wdn.backends.wntr.simulator import WNTRSimulator
+from hydroforge.wdn.uncertainty import (
     SensorApplicationError,
     WNTRSensorAdapter,
     WNTRSensorBinding,

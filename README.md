@@ -16,11 +16,11 @@ a common simulation-backend facade.
 
 ## Project status
 
-HydroForge is alpha software. `hydroforge.wdn_modelling.backends` is the
+HydroForge is alpha software. `hydroforge.wdn.backends` is the
 supported simulation entry point and sole supported implementation.
 The legacy `hydroforge.simulation`, `hydroforge.scenario_generation`,
 `hydroforge.topology`, and `hydroforge.uncertainty_sampling` packages have been
-retired in favour of `hydroforge.wdn_modelling.backends` and
+retired in favour of `hydroforge.wdn.backends` and
 `hydroforge.sampling`.
 
 ## Installation
@@ -112,13 +112,14 @@ are not implemented and exit with a non-zero status.
 
 | Package | Purpose | Current state |
 | --- | --- | --- |
-| `hydroforge.wdn_modelling.backends` | Common backend facade for WNTR, EPANET, TSNet, TSNetPlus, and PTSNet | Supported; optional solvers required |
-| `hydroforge.wdn_modelling.epanetfile_io` | Typed EPANET `.inp` parsing, editing, and writing without WNTR | Supported |
-| `hydroforge.wdn_modelling.graphs` | EPANET network graph analysis and visualization | Supported |
-| `hydroforge.wdn_modelling.networks` | Model/graph selectors and `JunctionLeaks` | Supported |
-| `hydroforge.wdn_modelling.modifiers` | WNTR model and graph modifiers | Supported |
-| `hydroforge.wdn_modelling.uncertainty` | Apply realized parameters and sensors to WNTR, TSNetPlus, and PTSNET realizations | Supported; dynamic solvers are optional |
-| `hydroforge.wdn_modelling.measurement_placement` | Sensor placement and sensor-network graph (depends on `graphs`) | Supported |
+| `hydroforge.wdn.backends` | Common backend facade for WNTR, EPANET, TSNet, TSNetPlus, and PTSNet | Supported; optional solvers required |
+| `hydroforge.wdn.epanetfile_io` | Typed EPANET `.inp` parsing, editing, and writing without WNTR | Supported |
+| `hydroforge.wdn.graphs` | EPANET network graph analysis | Supported |
+| `hydroforge.wdn.visualization` | EPANET network graph plotting (`EPANETGraphPlotter`) | Supported |
+| `hydroforge.wdn.networks` | Model/graph selectors and `JunctionLeaks` | Supported |
+| `hydroforge.wdn.modifiers` | WNTR model and graph modifiers | Supported |
+| `hydroforge.wdn.uncertainty` | Apply realized parameters and sensors to WNTR, TSNetPlus, and PTSNET realizations | Supported; dynamic solvers are optional |
+| `hydroforge.wdn.measurements` | Sensor placement and sensor-network graph (depends on `graphs`) | Supported |
 
 ## API overview
 
@@ -188,7 +189,7 @@ averager = WindowAverager(window_size=3)
 averaged = averager.average([1.0, 1.1, 0.9, 1.2, 1.0, 1.1])
 ```
 
-Placement strategies are available through `hydroforge.wdn_modelling.measurement_placement`:
+Placement strategies are available through `hydroforge.wdn.measurements`:
 `GreedySensorPlacement`, `KCentreSensorPlacement`, `RandomSensorPlacement`,
 `CentralityBasedSensorPlacement`, `CoverageBasedSensorPlacement`,
 `DominatingSetBasedSensorPlacement`, and `FixedLocationSensorPlacement`, all
@@ -209,7 +210,7 @@ PBV settings are `OPEN` or `CLOSED`. Multiple junction demand entries are
 rejected rather than partially updated.
 
 ```python
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.uncertainty import (
     WNTRParameterAdapter,
     WNTRParameterBinding,
 )
@@ -226,7 +227,7 @@ unchanged. The example assumes `specification`, `model`, and `results` have
 already been created by the caller.
 
 ```python
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.uncertainty import (
     WNTRSensorAdapter,
     WNTRSensorBinding,
 )
@@ -241,7 +242,7 @@ measured = sensor_adapter.apply(model, results)
 ### Simulation backends
 
 ```python
-from hydroforge.wdn_modelling.backends import get_backend
+from hydroforge.wdn.backends import get_backend
 
 backend = get_backend("wntr")
 model = backend.load_model("tests/base_networks/Net1_shortened.inp")
@@ -277,7 +278,7 @@ Runnable examples are paired as
 ### EPANET file I/O
 
 ```python
-from hydroforge.wdn_modelling.epanetfile_io import EPANETNetworkModelIO
+from hydroforge.wdn.epanetfile_io import EPANETNetworkModelIO
 
 network = EPANETNetworkModelIO.from_inp_file("network.inp")
 network.junctions.modify_by_field("id", "J1", elevation=105.0)
@@ -287,8 +288,8 @@ EPANETNetworkModelIO.to_inp_file(network, "modified.inp")
 ### Graphs
 
 ```python
-from hydroforge.wdn_modelling.graphs.graph import EPANETNetworkGraph
-from hydroforge.wdn_modelling.graphs.visualization import EPANETGraphPlotter
+from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
+from hydroforge.wdn.visualization.network import EPANETGraphPlotter
 
 network = EPANETNetworkGraph.from_epanet_file("network.inp")
 print(network.find_total_length())

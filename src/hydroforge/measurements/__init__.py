@@ -7,7 +7,7 @@ to import without any WDN dependency. It provides generic sensor models
 
 Sensor placement and the sensor-network graph, which *do* depend on WDN /
 graph concepts, live in
-:mod:`hydroforge.wdn_modelling.measurement_placement`.
+:mod:`hydroforge.wdn.measurements`.
 """
 
 from .models import (

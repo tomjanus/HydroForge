@@ -27,19 +27,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 try:
-    from hydroforge.wdn_modelling.backends.ptsnet_backend import PTSNetBackend
+    from hydroforge.wdn.backends.ptsnet_backend import PTSNetBackend
 except Exception as exc:  # pragma: no cover - optional dependency
     raise SystemExit(f"PTSNET is unavailable: {exc}")
 
 from hydroforge.sampling import SobolSampler
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+from hydroforge.wdn.uncertainty.ptsnet_mapping import (
     PTSNetInteriorSensorBinding,
     PTSNetModelMapper,
     PTSNetSurgeProtectionBinding,
     PTSNetWaveSpeedBinding,
 )
-from hydroforge.wdn_modelling.persistence import load_realization, save_realization
+from hydroforge.wdn.persistence import load_realization, save_realization
 
 try:
     REPOSITORY_ROOT = Path(__file__).resolve().parents[1]

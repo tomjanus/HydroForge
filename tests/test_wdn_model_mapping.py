@@ -6,7 +6,7 @@ import pytest
 
 from hydroforge.sampling import Scenario
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.mapping import (
+from hydroforge.wdn.mapping import (
     GenericModelMapper,
     SimulationResult,
 )

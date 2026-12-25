@@ -636,13 +636,14 @@ HydroForge/
 │   ├── uncertainty/         # Uncertainty injection
 │   ├── sampling/            # Sampling methods
 │   ├── measurements/        # Sensor models
-│   └── wdn_modelling/       # WDN-specific functionality
+│   └── wdn/       # WDN-specific functionality
 │       ├── backends/
 │       ├── epanetfile_io/
 │       ├── graphs/
+│       ├── visualization/
 │       ├── modifiers/
 │       ├── networks/
-│       └── measurement_placement/
+│       └── measurements/
 ├── tests/                   # Test directory (pytest-based)
 │   ├── base_networks/       # EPANET input files for testing
 │   └── test_*.py            # Test files

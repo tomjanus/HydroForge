@@ -20,12 +20,12 @@ import wntr
 
 from hydroforge.sampling import LatinHypercubeSampler
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.uncertainty import (
     WNTRModelMapper,
     WNTRParameterBinding,
     WNTRSensorBinding,
 )
-from hydroforge.wdn_modelling.persistence import load_realization, save_realization
+from hydroforge.wdn.persistence import load_realization, save_realization
 
 try:
     REPOSITORY_ROOT = Path(__file__).resolve().parents[1]

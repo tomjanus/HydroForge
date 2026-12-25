@@ -7,8 +7,8 @@ import wntr
 
 from hydroforge.sampling import Scenario
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.persistence import load_realization, save_realization
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.persistence import load_realization, save_realization
+from hydroforge.wdn.uncertainty import (
     WNTRModelMapper,
     WNTRParameterBinding,
 )
@@ -106,7 +106,7 @@ def test_load_rejects_malformed_parameter_binding(tmp_path):
     import json
 
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty import WNTRModelMapper
+    from hydroforge.wdn.uncertainty import WNTRModelMapper
 
     mapper = WNTRModelMapper(parameter_bindings=[])
     specification = UncertaintySpecification.from_dict(
@@ -211,36 +211,36 @@ def test_dynamic_backend_artifact_dispatch_and_config_round_trip(tmp_path, monke
             return model
 
     fake_backend_module = types.ModuleType(
-        "hydroforge.wdn_modelling.backends.tsnetplus_backend"
+        "hydroforge.wdn.backends.tsnetplus_backend"
     )
     fake_backend_module.TSNetPlusBackend = FakeBackend
     fake_tsnetplus_module = types.ModuleType(
-        "hydroforge.wdn_modelling.backends.tsnetplus"
+        "hydroforge.wdn.backends.tsnetplus"
     )
     fake_tsnetplus_module.__path__ = []
     fake_tsnetplus_module.TSNetSPlusSimulator = FakeTSNetPlusSimulator
     fake_config_module = types.ModuleType(
-        "hydroforge.wdn_modelling.backends.tsnetplus.config"
+        "hydroforge.wdn.backends.tsnetplus.config"
     )
     fake_config_module.TSNetPlusConfig = FakeTSNetPlusConfig
     monkeypatch.setitem(
         sys.modules,
-        "hydroforge.wdn_modelling.backends.tsnetplus_backend",
+        "hydroforge.wdn.backends.tsnetplus_backend",
         fake_backend_module,
     )
     monkeypatch.setitem(
         sys.modules,
-        "hydroforge.wdn_modelling.backends.tsnetplus",
+        "hydroforge.wdn.backends.tsnetplus",
         fake_tsnetplus_module,
     )
     monkeypatch.setitem(
         sys.modules,
-        "hydroforge.wdn_modelling.backends.tsnetplus.config",
+        "hydroforge.wdn.backends.tsnetplus.config",
         fake_config_module,
     )
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.mapping import SimulationInstance
+    from hydroforge.wdn.mapping import SimulationInstance
 
     model = FakeModel()
     specification = UncertaintySpecification.from_dict(
@@ -325,11 +325,11 @@ def test_ptsnet_bundle_restores_interior_request_and_sensor_pipeline(
     from dataclasses import dataclass
     from types import SimpleNamespace
 
-    import hydroforge.wdn_modelling.uncertainty.ptsnet_mapping as ptsnet_mapping
+    import hydroforge.wdn.uncertainty.ptsnet_mapping as ptsnet_mapping
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import SensorDefinition
-    from hydroforge.wdn_modelling.mapping import SimulationInstance
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.mapping import SimulationInstance
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetSurgeProtectionBinding,
         PTSNetWaveSpeedBinding,
@@ -414,12 +414,12 @@ def test_ptsnet_bundle_restores_interior_request_and_sensor_pipeline(
     import types
 
     fake_backend_module = types.ModuleType(
-        "hydroforge.wdn_modelling.backends.ptsnet_backend"
+        "hydroforge.wdn.backends.ptsnet_backend"
     )
     fake_backend_module.PTSNetBackend = FakeBackend
     monkeypatch.setitem(
         sys.modules,
-        "hydroforge.wdn_modelling.backends.ptsnet_backend",
+        "hydroforge.wdn.backends.ptsnet_backend",
         fake_backend_module,
     )
     monkeypatch.setattr(ptsnet_mapping, "PTSNetConfig", FakeConfig)

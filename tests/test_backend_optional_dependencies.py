@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from hydroforge.wdn_modelling.backends import registry
+from hydroforge.wdn.backends import registry
 
 
 @pytest.fixture(autouse=True)
@@ -99,7 +99,7 @@ def test_resolving_backend_checks_dependency_before_import(monkeypatch):
     assert events == [
         ("check", "ptsnet"),
         ("install", "ptsnet"),
-        ("import", "hydroforge.wdn_modelling.backends.ptsnet_backend"),
+        ("import", "hydroforge.wdn.backends.ptsnet_backend"),
     ]
 
 
@@ -123,11 +123,11 @@ def test_generic_uncertainty_package_does_not_require_optional_backends(monkeypa
 
     for module_name in list(sys.modules):
         if (
-            module_name == "hydroforge.wdn_modelling.uncertainty"
-            or module_name.startswith("hydroforge.wdn_modelling.uncertainty.")
+            module_name == "hydroforge.wdn.uncertainty"
+            or module_name.startswith("hydroforge.wdn.uncertainty.")
         ):
             del sys.modules[module_name]
 
-    module = importlib.import_module("hydroforge.wdn_modelling.uncertainty")
+    module = importlib.import_module("hydroforge.wdn.uncertainty")
 
     assert "TSNetPlusModelMapper" not in dir(module)

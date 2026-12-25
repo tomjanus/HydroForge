@@ -3,7 +3,7 @@
 import pytest
 
 try:
-    from hydroforge.wdn_modelling.backends.tsnetplus_backend import TSNetPlusBackend
+    from hydroforge.wdn.backends.tsnetplus_backend import TSNetPlusBackend
 except Exception:  # pragma: no cover
     TSNetPlusBackend = None
 
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(
 
 def _make_model():
     pytest.importorskip("tsnetplus", reason="TSNetPlus is an optional backend")
-    from hydroforge.wdn_modelling.backends.tsnetplus_backend import TSNetPlusBackend
+    from hydroforge.wdn.backends.tsnetplus_backend import TSNetPlusBackend
 
     backend = TSNetPlusBackend()
     try:
@@ -27,11 +27,11 @@ def _make_model():
 def test_tsnetplus_mapper_applies_shared_wave_speed():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+    from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
         TSNetPlusModelMapper,
         TSNetPlusWaveSpeedBinding,
     )
-    from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
+    from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
 
     model = _make_model()
     mapper = TSNetPlusModelMapper(
@@ -52,11 +52,11 @@ def test_tsnetplus_mapper_applies_shared_wave_speed():
 def test_tsnetplus_mapper_applies_per_pipe_wave_speed():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+    from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
         TSNetPlusModelMapper,
         TSNetPlusWaveSpeedBinding,
     )
-    from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
+    from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
 
     model = _make_model()
     pipe_name = list(model.pipes())[0][0]
@@ -81,11 +81,11 @@ def test_tsnetplus_mapper_applies_per_pipe_wave_speed():
 def test_tsnetplus_open_and_closed_surge_tanks_map():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+    from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
         TSNetPlusModelMapper,
         TSNetPlusSurgeTankBinding,
     )
-    from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
+    from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
 
     for tank_type, shape in (("open", (2.0,)), ("closed", (2.0, 5.0, 1.0))):
         model = _make_model()
@@ -109,11 +109,11 @@ def test_tsnetplus_open_and_closed_surge_tanks_map():
 def test_tsnetplus_invalid_wave_speed_fails_before_mutation():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+    from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
         TSNetPlusModelMapper,
         TSNetPlusWaveSpeedBinding,
     )
-    from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
+    from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
 
     model = _make_model()
     mapper = TSNetPlusModelMapper(
@@ -132,11 +132,11 @@ def test_tsnetplus_invalid_wave_speed_fails_before_mutation():
 def test_tsnetplus_baseline_isolation():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+    from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
         TSNetPlusModelMapper,
         TSNetPlusWaveSpeedBinding,
     )
-    from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
+    from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
 
     model = _make_model()
     baseline_wave = (
@@ -161,11 +161,11 @@ def test_tsnetplus_baseline_isolation():
 def test_tsnetplus_invalid_surge_tank_type_fails_before_mutation():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+    from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
         TSNetPlusModelMapper,
         TSNetPlusSurgeTankBinding,
     )
-    from hydroforge.wdn_modelling.backends.tsnetplus.config import TSNetPlusConfig
+    from hydroforge.wdn.backends.tsnetplus.config import TSNetPlusConfig
 
     model = _make_model()
     mapper = TSNetPlusModelMapper(

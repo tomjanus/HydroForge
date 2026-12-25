@@ -13,17 +13,17 @@ from hydroforge.uncertainty.specification import (
     SensorDefinition,
     UncertaintySpecification,
 )
-from hydroforge.wdn_modelling.backends.wntr.results import WNTRSimulationResults
-from hydroforge.wdn_modelling.uncertainty.sensors import WNTRSensorBinding
-from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+from hydroforge.wdn.backends.wntr.results import WNTRSimulationResults
+from hydroforge.wdn.uncertainty.sensors import WNTRSensorBinding
+from hydroforge.wdn.uncertainty.ptsnet_mapping import (
     PTSNetModelMapper,
     PTSNetSensorBinding,
 )
-from hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping import (
+from hydroforge.wdn.uncertainty.tsnetplus_mapping import (
     TSNetPlusModelMapper,
     TSNetPlusSensorBinding,
 )
-from hydroforge.wdn_modelling.uncertainty.wntr_mapping import WNTRModelMapper
+from hydroforge.wdn.uncertainty.wntr_mapping import WNTRModelMapper
 
 
 class _StubSimulator:

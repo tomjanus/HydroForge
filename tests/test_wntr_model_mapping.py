@@ -7,10 +7,10 @@ import wntr
 
 from hydroforge.sampling import Scenario
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.uncertainty import (
+from hydroforge.wdn.uncertainty import (
     WNTRModelMapper,
 )
-from hydroforge.wdn_modelling.uncertainty.parameters import ParameterApplicationError
+from hydroforge.wdn.uncertainty.parameters import ParameterApplicationError
 
 
 def _make_model() -> wntr.network.WaterNetworkModel:
@@ -37,7 +37,7 @@ def _make_model_with_tank() -> wntr.network.WaterNetworkModel:
 
 def test_wntr_mapper_applies_realized_values_to_fresh_model():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     bindings = [
         WNTRParameterBinding("P1", "diameter", "diameter"),
@@ -61,7 +61,7 @@ def test_wntr_mapper_applies_realized_values_to_fresh_model():
 
 def test_wntr_mapper_realizations_are_isolated_and_order_independent():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     bindings = [WNTRParameterBinding("P1", "diameter", "diameter")]
     mapper = WNTRModelMapper(parameter_bindings=bindings)
@@ -95,7 +95,7 @@ def test_wntr_mapper_realizations_are_isolated_and_order_independent():
 
 
 def test_wntr_mapper_applies_tank_initial_level_in_native_units_to_isolated_models():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_tank()
     mapper = WNTRModelMapper(
@@ -124,7 +124,7 @@ def test_wntr_mapper_applies_tank_initial_level_in_native_units_to_isolated_mode
 
 @pytest.mark.parametrize("tank_level", [1.99, 8.01])
 def test_invalid_tank_level_fails_before_any_model_mutation(tank_level):
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_tank()
     realized_models = []
@@ -161,7 +161,7 @@ def test_invalid_tank_level_fails_before_any_model_mutation(tank_level):
 
 
 def test_non_tank_target_fails_before_any_model_mutation():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_tank()
     realized_models = []
@@ -197,7 +197,7 @@ def test_non_tank_target_fails_before_any_model_mutation():
 
 def test_initial_status_open_and_closed_are_applied():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     bindings = [WNTRParameterBinding("P1", "initial_status", "status")]
     mapper = WNTRModelMapper(parameter_bindings=bindings)
@@ -216,7 +216,7 @@ def test_initial_status_open_and_closed_are_applied():
 
 def test_malformed_binding_raises_before_mutation():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
     )
@@ -231,7 +231,7 @@ def test_protocol_conforming_binding_is_accepted():
     model = _make_model()
     from dataclasses import dataclass
 
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         WNTRParameterAdapter,
     )
 
@@ -249,7 +249,7 @@ def test_protocol_conforming_binding_is_accepted():
 
 def test_binding_with_missing_or_wrong_typed_attributes_raises():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
     )
@@ -272,7 +272,7 @@ def test_binding_with_missing_or_wrong_typed_attributes_raises():
 
 def test_initial_status_invalid_value_fails_before_mutation():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
         WNTRParameterBinding,
@@ -288,7 +288,7 @@ def test_initial_status_invalid_value_fails_before_mutation():
 
 def test_duplicate_initial_status_target_fails_before_mutation():
     model = _make_model()
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
         WNTRParameterBinding,
@@ -306,7 +306,7 @@ def test_duplicate_initial_status_target_fails_before_mutation():
 
 
 def _mapper_with_random_noise():
-    from hydroforge.wdn_modelling.uncertainty import WNTRModelMapper, WNTRSensorBinding
+    from hydroforge.wdn.uncertainty import WNTRModelMapper, WNTRSensorBinding
 
     model = _make_model()
     node = model.junction_name_list[0]
@@ -439,7 +439,7 @@ def test_pump_and_valve_states_and_settings_map_to_isolated_models():
     from wntr.network.base import LinkStatus
     from wntr.network.controls import Control, ControlAction, SimTimeCondition
 
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model()
     model.add_junction("J2", base_demand=1.0, elevation=10.0)
@@ -503,7 +503,7 @@ def test_pump_and_valve_states_and_settings_map_to_isolated_models():
 
 
 def test_pump_curve_head_multiplier_maps_to_isolated_realizations():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model()
     points = [(0.0, 30.0), (1.0, 20.0), (2.0, 8.0)]
@@ -555,7 +555,7 @@ def _make_model_with_demand_profiles() -> wntr.network.WaterNetworkModel:
 
 
 def test_demand_multiplier_preserves_junction_pattern_and_scenario_provenance():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_demand_profiles()
     original_pattern = list(model.get_pattern("baseline").multipliers)
@@ -590,7 +590,7 @@ def test_demand_multiplier_preserves_junction_pattern_and_scenario_provenance():
 
 def test_sampling_plan_dependence_and_design_weights_survive_wntr_mapping():
     from hydroforge.sampling import SamplingPlan
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     specification = UncertaintySpecification.from_dict(
         {
@@ -648,7 +648,7 @@ def test_sampling_plan_dependence_and_design_weights_survive_wntr_mapping():
 
 
 def test_profile_alignment_uses_effective_wntr_hydraulic_timestep():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_demand_profiles()
     model.options.time.duration = 3600
@@ -681,7 +681,7 @@ def test_profile_alignment_uses_effective_wntr_hydraulic_timestep():
 
 
 def test_non_wrapping_single_multiplier_demand_profile_remains_constant_through_endpoint():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_demand_profiles()
     model.options.time.duration = 48 * 3600
@@ -713,7 +713,7 @@ def test_non_wrapping_single_multiplier_demand_profile_remains_constant_through_
 
 
 def test_wrapped_daily_demand_profile_can_cover_a_two_day_simulation():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_demand_profiles()
     model.options.time.duration = 48 * 3600
@@ -744,7 +744,7 @@ def test_wrapped_daily_demand_profile_can_cover_a_two_day_simulation():
 
 
 def test_non_wrapping_demand_profile_must_cover_the_simulation_horizon():
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
         WNTRParameterBinding,
@@ -768,7 +768,7 @@ def test_non_wrapping_demand_profile_must_cover_the_simulation_horizon():
 
 
 def test_public_mapper_rejects_non_wrapping_profile_short_at_pattern_start_endpoint():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_demand_profiles()
     model.options.time.duration = 3600
@@ -799,7 +799,7 @@ def test_public_mapper_rejects_non_wrapping_profile_short_at_pattern_start_endpo
 
 
 def test_scenario_selects_a_complete_named_demand_profile():
-    from hydroforge.wdn_modelling.uncertainty.parameters import WNTRParameterBinding
+    from hydroforge.wdn.uncertainty.parameters import WNTRParameterBinding
 
     model = _make_model_with_demand_profiles()
     mapper = WNTRModelMapper(
@@ -822,7 +822,7 @@ def test_scenario_selects_a_complete_named_demand_profile():
 
 
 def test_invalid_demand_profile_alignment_fails_before_model_mutation():
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
         WNTRParameterBinding,
@@ -847,7 +847,7 @@ def test_invalid_demand_profile_alignment_fails_before_model_mutation():
 
 
 def test_invalid_demand_profile_length_and_multiplier_fail_atomically():
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
         WNTRParameterBinding,
@@ -881,7 +881,7 @@ def test_invalid_demand_profile_length_and_multiplier_fail_atomically():
 
 
 def test_demand_profile_requires_a_junction_target_before_mutation():
-    from hydroforge.wdn_modelling.uncertainty.parameters import (
+    from hydroforge.wdn.uncertainty.parameters import (
         ParameterApplicationError,
         WNTRParameterAdapter,
         WNTRParameterBinding,

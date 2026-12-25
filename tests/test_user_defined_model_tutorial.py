@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from hydroforge.sampling import SamplingPlan, SamplingStrategy
-from hydroforge.wdn_modelling.mapping import GenericModelMapper
+from hydroforge.wdn.mapping import GenericModelMapper
 
 _SCENARIO_LINE = re.compile(
     r"^(?P<id>scenario-[0-9a-f]+): gain=(?P<gain>-?\d+\.\d+), "

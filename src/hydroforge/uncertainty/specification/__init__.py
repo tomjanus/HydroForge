@@ -1,7 +1,7 @@
 """Generic uncertainty specification models, registry, and I/O.
 
 This package is domain-agnostic: it has no EPANET / WDN dependence and must
-not import :mod:`hydroforge.wdn_modelling`.
+not import :mod:`hydroforge.wdn`.
 """
 
 from .exceptions import (

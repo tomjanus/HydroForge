@@ -1,6 +1,6 @@
 # Backend Examples
 
-These examples demonstrate the `hydroforge.wdn_modelling.backends` API:
+These examples demonstrate the `hydroforge.wdn.backends` API:
 selecting a backend, loading a model, applying backend-specific configuration,
 and constructing the matching HydroForge simulator.
 
@@ -49,8 +49,8 @@ the other backends from being inspected.
 Displays the fields and defaults of `TSNetConfig` and `PTSNetConfig`:
 
 ```python
-from hydroforge.wdn_modelling.backends.ptsnet.config import PTSNetConfig
-from hydroforge.wdn_modelling.backends.tsnet.config import TSNetConfig
+from hydroforge.wdn.backends.ptsnet.config import PTSNetConfig
+from hydroforge.wdn.backends.tsnet.config import TSNetConfig
 ```
 
 These configuration modules are safe to import without loading TSNet, TSNetPlus,
@@ -114,7 +114,7 @@ PYTHONPATH=src python examples/backends/tsnetplus_backend.py
 Every backend adapter follows the same selection and execution shape:
 
 ```python
-from hydroforge.wdn_modelling.backends import get_backend
+from hydroforge.wdn.backends import get_backend
 
 backend = get_backend("wntr")
 model = backend.load_model("network.inp")

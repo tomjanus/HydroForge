@@ -33,7 +33,7 @@ def _load_model_in_scratch_dir() -> None:
         previous_cwd = os.getcwd()
         os.chdir(tmp)
         try:
-            from hydroforge.wdn_modelling.backends.ptsnet_backend import PTSNetBackend
+            from hydroforge.wdn.backends.ptsnet_backend import PTSNetBackend
 
             PTSNetBackend().load_model(scratch)
         finally:

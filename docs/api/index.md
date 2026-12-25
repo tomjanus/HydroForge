@@ -62,25 +62,39 @@ programmatic and does not provide an adaptive simulator-feedback interface.
 ## WDN mapping and backend interfaces
 
 The generic mapper is backend-independent and is exported from
-`hydroforge.wdn_modelling`. The backend registry resolves the WNTR, TSNet,
+`hydroforge.wdn`. The backend registry resolves the WNTR, TSNet,
 TSNetPlus, and PTSNET adapters lazily.
 
-```{automodule} hydroforge.wdn_modelling
-:members: EPANETNetworkGraph, EPANETNetworkModelIO, GenericModelMapper, ModelMapper, SimulationInstance, SimulationResult, UncertainModel, resolve_sensor_parameter_references
+```{automodule} hydroforge.wdn
+:members: EPANETNetworkGraph, EPANETGraphPlotter, EPANETNetworkModelIO, GenericModelMapper, ModelMapper, SimulationInstance, SimulationResult, UncertainModel, resolve_sensor_parameter_references
 :imported-members:
 :undoc-members:
 ```
 
-```{automodule} hydroforge.wdn_modelling.backends
+```{automodule} hydroforge.wdn.backends
 :members: Backend, BackendName, get_backend
 :imported-members:
 :undoc-members:
 ```
 
-WNTR-specific parameter and sensor adapters are public in the
-`hydroforge.wdn_modelling.uncertainty` package:
+### WDN visualization and sensor placement
 
-```{automodule} hydroforge.wdn_modelling.uncertainty
+```{automodule} hydroforge.wdn.visualization
+:members: EPANETGraphPlotter
+:imported-members:
+:undoc-members:
+```
+
+```{automodule} hydroforge.wdn.measurements
+:members: SourceFinder, GreedySensorPlacement, KCentreSensorPlacement, RandomSensorPlacement, CentralityBasedSensorPlacement, CoverageBasedSensorPlacement, DominatingSetBasedSensorPlacement, FixedLocationSensorPlacement, SensorPlacer, SensorNetworkGraph
+:imported-members:
+:undoc-members:
+```
+
+WNTR-specific parameter and sensor adapters are public in the
+`hydroforge.wdn.uncertainty` package:
+
+```{automodule} hydroforge.wdn.uncertainty
 :members: ParameterApplicationError, ParameterApplicationRecord, ParameterApplicationReport, WNTRParameterAdapter, WNTRParameterBinding, WNTRParameterBindingProtocol, WNTRParameterProperty, SensorApplicationError, WNTRSensorAdapter, WNTRSensorBinding, WNTRSensorVariable, WNTRModel, WNTRModelMapper
 :imported-members:
 :undoc-members:
@@ -89,11 +103,11 @@ WNTR-specific parameter and sensor adapters are public in the
 ### Optional TSNetPlus mapping exports
 
 These are the names listed by
-`hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping.__all__`. The mapping
+`hydroforge.wdn.uncertainty.tsnetplus_mapping.__all__`. The mapping
 module catches missing optional solver imports, so its public bindings and
 mapper can be documented without requiring a working TSNetPlus runtime.
 
-```{automodule} hydroforge.wdn_modelling.uncertainty.tsnetplus_mapping
+```{automodule} hydroforge.wdn.uncertainty.tsnetplus_mapping
 :members: TSNetPlusModelMapper, TSNetPlusSensorBinding, TSNetPlusSurgeTankBinding, TSNetPlusWaveSpeedBinding
 :imported-members:
 :undoc-members:
@@ -102,11 +116,11 @@ mapper can be documented without requiring a working TSNetPlus runtime.
 ### Optional PTSNET mapping exports
 
 These are the names listed by
-`hydroforge.wdn_modelling.uncertainty.ptsnet_mapping.__all__`. The updated
+`hydroforge.wdn.uncertainty.ptsnet_mapping.__all__`. The updated
 PTSNET module also catches optional backend import failures, allowing this
 reference to build without a working PTSNET solver installation.
 
-```{automodule} hydroforge.wdn_modelling.uncertainty.ptsnet_mapping
+```{automodule} hydroforge.wdn.uncertainty.ptsnet_mapping
 :members: PTSNetModel, PTSNetModelMapper, PTSNetSensorBinding, PTSNetSurgeProtectionBinding, PTSNetWaveSpeedBinding
 :imported-members:
 :undoc-members:

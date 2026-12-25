@@ -5,7 +5,7 @@ import pytest
 
 from hydroforge.sampling import Scenario
 from hydroforge.uncertainty.specification import UncertaintySpecification
-from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+from hydroforge.wdn.uncertainty.ptsnet_mapping import (
     PTSNetModelMapper,
     PTSNetSensorBinding,
     PTSNetSurgeProtectionBinding,
@@ -258,7 +258,7 @@ class _FakeInteriorResults:
 def test_ptsnet_interior_fractional_binding_registers_add_pipe_output():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
     )
@@ -285,7 +285,7 @@ def test_ptsnet_interior_fractional_binding_registers_add_pipe_output():
 def test_ptsnet_interior_mesh_index_binding_registers_add_pipe_output():
     from hydroforge.sampling import Scenario
     from hydroforge.uncertainty.specification import UncertaintySpecification
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
     )
@@ -315,7 +315,7 @@ def test_ptsnet_interior_measured_output_preserves_timestamps_and_provenance():
         SensorDefinition,
         UncertaintySpecification,
     )
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
     )
@@ -353,7 +353,7 @@ def test_ptsnet_missing_interior_output_fails_clearly():
         SensorDefinition,
         UncertaintySpecification,
     )
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
     )
@@ -384,7 +384,7 @@ def test_ptsnet_missing_interior_output_fails_clearly():
 
 
 def test_ptsnet_interior_quantity_validation():
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
     )
 
@@ -417,7 +417,7 @@ def test_ptsnet_fake_raw_node_and_interior_measurement_output():
         SensorDefinition,
         UncertaintySpecification,
     )
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
         PTSNetSensorBinding,
@@ -458,7 +458,7 @@ def test_ptsnet_fake_raw_missing_interior_output_fails():
         SensorDefinition,
         UncertaintySpecification,
     )
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
     )
@@ -503,7 +503,7 @@ def test_ptsnet_raw_dict_of_tables_measurement_output():
         SensorDefinition,
         UncertaintySpecification,
     )
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import (
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import (
         PTSNetInteriorSensorBinding,
         PTSNetModelMapper,
         PTSNetSensorBinding,
@@ -543,7 +543,7 @@ def test_ptsnet_raw_dict_of_tables_measurement_output():
 
 
 def test_ptsnet_default_simulator_receives_config_and_runs(monkeypatch):
-    import hydroforge.wdn_modelling.uncertainty.ptsnet_mapping as ptsnet_mapping
+    import hydroforge.wdn.uncertainty.ptsnet_mapping as ptsnet_mapping
 
     config = object()
     model = _FakeModel()
@@ -567,7 +567,7 @@ def test_ptsnet_default_simulator_receives_config_and_runs(monkeypatch):
 
 
 def test_ptsnet_mapper_uses_injected_simulator():
-    from hydroforge.wdn_modelling.uncertainty.ptsnet_mapping import PTSNetModelMapper
+    from hydroforge.wdn.uncertainty.ptsnet_mapping import PTSNetModelMapper
 
     model = _FakeModel()
     expected = object()
@@ -593,7 +593,7 @@ def test_ptsnet_clones_pathlike_input_with_unique_workspace_names(
     import sys
     import types
 
-    import hydroforge.wdn_modelling.uncertainty.ptsnet_mapping as ptsnet_mapping
+    import hydroforge.wdn.uncertainty.ptsnet_mapping as ptsnet_mapping
 
     class Config:
         @staticmethod

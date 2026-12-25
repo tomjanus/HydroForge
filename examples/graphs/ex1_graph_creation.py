@@ -1,9 +1,9 @@
 """ """
 
 from rich import print as rprint
-from hydroforge.wdn_modelling.graphs.graph import EPANETNetworkGraph
-from hydroforge.wdn_modelling.graphs.visualization import EPANETGraphPlotter
-from hydroforge.wdn_modelling.epanetfile_io import EPANETNetworkModelIO
+from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
+from hydroforge.wdn.visualization.network import EPANETGraphPlotter
+from hydroforge.wdn.epanetfile_io import EPANETNetworkModelIO
 from hydroforge.auxiliary.utils import get_package_root
 
 
