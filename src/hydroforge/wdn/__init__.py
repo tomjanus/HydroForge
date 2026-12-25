@@ -57,7 +57,7 @@ __all__ = [
 
 
 def __getattr__(name: str):
-    # Lazy: EPANETGraphPlotter pulls in matplotlib/TkAgg, which must not be
+    # Lazy: EPANETGraphPlotter pulls in matplotlib, which must not be
     # imported merely by importing hydroforge.wdn (e.g. headless backend use).
     if name == "EPANETGraphPlotter":
         from .visualization import EPANETGraphPlotter

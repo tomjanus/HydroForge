@@ -129,9 +129,10 @@ from hydroforge.wdn.visualization.network import EPANETGraphPlotter
 
 network = EPANETNetworkGraph.from_epanet_file(pathlib.Path("network.inp"))
 plotter = EPANETGraphPlotter(network)
-plotter.plot(
+fig, ax = plotter.plot(
     title="Network",
     sensors=["J1", "J5"],
+    source="J1",
     show_labels=True,
     show_legend=True,
     show_edge_labels=False,
@@ -151,25 +152,31 @@ plot(
     show_edge_labels=False,
     pipe_color_property=None,
     save_path=None,
+    source=None,
     **kwargs,
-)
+) -> (fig, ax)
 ```
 
 - `show_labels` is auto-disabled above 150 nodes.
 - `show_edge_labels` is effective only for small visible edge sets and must be
   requested explicitly.
 - `pipe_color_property` selects an edge attribute (`"len"`, `"dia"`, `"Wei"`,
-  or a custom attribute); `None` draws uniform grey pipes.
-- `save_path` writes a 300 DPI PNG; otherwise the plot is displayed.
+  or a custom attribute such as caller-supplied `"flow"`); `None` draws
+  uniform grey pipes.
+- `source` is a single node ID drawn as a gold star (legend entry
+  `"Transient source"`); a node absent from the graph is silently ignored.
+- `save_path` writes a 300 DPI PNG. `plot()` returns `(fig, ax)` and never
+  displays or closes the figure itself — the caller owns show/save/close
+  (e.g. `plt.show()` to display, `plt.close(fig)` when done).
 - `figsize` can be passed through `**kwargs`.
 
 Node and edge styling is controlled by the class dictionaries
 `NODE_TYPE_STYLES` and `EDGE_TYPE_STYLES`.
 
 > **Headless environments:** importing `hydroforge.wdn.visualization.network`
-> tries `matplotlib.use("TkAgg")` and falls back to matplotlib's default
-> backend when Tk is unavailable, so the import itself is safe headless;
-> interactive display still requires a display.
+> does not select a matplotlib backend. Backend selection is the caller's
+> responsibility and must happen before pyplot is imported — call
+> `matplotlib.use("Agg")` first for headless saving.
 
 ---
 

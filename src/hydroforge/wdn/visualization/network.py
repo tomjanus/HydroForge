@@ -149,10 +149,13 @@ class EPANETGraphPlotter:
                 Any edge attribute is accepted, such as 'len', 'dia', or 'Wei', as well as
                 caller-supplied attributes such as 'flow' or 'wavespeed' set on graph edges
                 beforehand. If None or all values identical, pipes are drawn in uniform gray.
-            save_path (Optional[pathlib.Path]): Path to save plot image (300 DPI PNG). If None, displays plot.
+            save_path (Optional[pathlib.Path]): Path to save plot image (300 DPI PNG).
+                If provided, the figure is saved but remains open.
 
         Returns:
-            tuple[Any, Any]: The Matplotlib figure and axes.
+            tuple[Any, Any]: The Matplotlib figure and axes. The caller owns the
+                figure lifecycle (show/save/close); this method never displays
+                or closes the figure itself.
         """
         pos = self._get_node_positions()
         # Prepare sensors list
@@ -417,13 +420,9 @@ class EPANETGraphPlotter:
 
         plt.tight_layout()
 
-        # Save or display
         if save_path:
             plt.savefig(save_path, dpi=300, bbox_inches="tight")
             rprint(f"Graph saved to: {save_path}")
-            plt.close(fig)
-        else:
-            plt.show()
         return fig, ax
 
 

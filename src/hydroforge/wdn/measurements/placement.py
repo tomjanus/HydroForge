@@ -16,6 +16,7 @@ import random
 import heapq
 import json
 import networkx as nx
+import matplotlib.pyplot as plt
 from rich import print as rprint
 from hydroforge.wdn.graphs.graph import EPANETNetworkGraph
 from hydroforge.wdn.visualization.network import EPANETGraphPlotter
@@ -690,7 +691,11 @@ class SensorPlacer:
             is only displayed.
         """
         plotter = EPANETGraphPlotter(graph)
-        plotter.plot(title, sensors=self.sensors, save_path=save_path)
+        fig, _ax = plotter.plot(title, sensors=self.sensors, save_path=save_path)
+        if save_path is None:
+            plt.show()
+        else:
+            plt.close(fig)
 
 
 if __name__ == "__main__":
